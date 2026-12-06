@@ -391,11 +391,27 @@ struct SettingsView: View {
                     ))
                     .tint(theme.accent)
                     .listRowBackground(theme.card)
+
+                    Toggle("Hinweis bei Fertigstellung im Hintergrund", isOn: Binding(
+                        get: { store.preferences.notifyOnBackgroundCompletion },
+                        set: { newValue in
+                            store.updatePreferences { $0.notifyOnBackgroundCompletion = newValue }
+                            if newValue {
+                                Task {
+                                    _ = await BackgroundCompletionService.shared.requestNotificationPermissionIfNeeded()
+                                }
+                            } else {
+                                BackgroundCompletionService.shared.clearDeliveredNotifications()
+                            }
+                        }
+                    ))
+                    .tint(theme.accent)
+                    .listRowBackground(theme.card)
                 } header: {
                     Text("Darstellung")
                         .foregroundStyle(theme.secondaryText)
                 } footer: {
-                    Text("Im Dunkelmodus bleibt der Hintergrund immer reines Schwarz – die Nuance färbt nur dezente Akzente und deine Nachrichten.")
+                    Text("Im Dunkelmodus bleibt der Hintergrund immer reines Schwarz. Verlässt du die App während einer Antwort, rechnet sie bis ca. 30 Sekunden im Hintergrund fertig und blendet auf Wunsch ein kurzes, stummes Banner ein, das sich danach selbst wieder löscht.")
                         .foregroundStyle(theme.secondaryText)
                 }
 

@@ -922,6 +922,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     public var autoSpeakVoiceReplies: Bool
     public var webSearchMode: WebSearchMode
     public var selectedVoiceIdentifier: String?
+    public var notifyOnBackgroundCompletion: Bool
 
     public init(
         defaultPresetID: String = AssistantPreset.general.id,
@@ -930,7 +931,8 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         hapticsEnabled: Bool = true,
         autoSpeakVoiceReplies: Bool = false,
         webSearchMode: WebSearchMode = .auto,
-        selectedVoiceIdentifier: String? = nil
+        selectedVoiceIdentifier: String? = nil,
+        notifyOnBackgroundCompletion: Bool = true
     ) {
         self.defaultPresetID = defaultPresetID
         self.creativity = creativity
@@ -939,10 +941,11 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         self.autoSpeakVoiceReplies = autoSpeakVoiceReplies
         self.webSearchMode = webSearchMode
         self.selectedVoiceIdentifier = selectedVoiceIdentifier
+        self.notifyOnBackgroundCompletion = notifyOnBackgroundCompletion
     }
 
     enum CodingKeys: String, CodingKey {
-        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode, selectedVoiceIdentifier
+        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode, selectedVoiceIdentifier, notifyOnBackgroundCompletion
     }
 
     public init(from decoder: Decoder) throws {
@@ -954,6 +957,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         autoSpeakVoiceReplies = try c.decodeIfPresent(Bool.self, forKey: .autoSpeakVoiceReplies) ?? false
         webSearchMode = try c.decodeIfPresent(WebSearchMode.self, forKey: .webSearchMode) ?? .auto
         selectedVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .selectedVoiceIdentifier)
+        notifyOnBackgroundCompletion = try c.decodeIfPresent(Bool.self, forKey: .notifyOnBackgroundCompletion) ?? true
     }
 
     public func effectiveInstructions(for presetID: String) -> String {

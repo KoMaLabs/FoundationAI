@@ -421,6 +421,7 @@ final class ChatStore {
         generationTask = nil
         isGenerating = false
         generationPhase = .idle
+        BackgroundCompletionService.shared.endBackgroundProtection()
         AppHaptics.warning(enabled: preferences.hapticsEnabled)
 
         if let conversationID = activeConversationID,
@@ -448,12 +449,27 @@ final class ChatStore {
         let globalCustom = preferences.customInstructions
         let webMode = preferences.webSearchMode
         let isOnline = network.isOnline
+        let shouldNotifyBackground = preferences.notifyOnBackgroundCompletion
+        let chatTitle = conversations.first(where: { $0.id == conversationID })?.title ?? ChatConversation.defaultTitle
         let allSnapshot = conversations
         isGenerating = true
         generationPhase = .thinking
 
+        // Schützt laufende Antworten, wenn der Nutzer kurz die App verlässt (~25–30 s iOS-Hintergrundfenster).
+        BackgroundCompletionService.shared.beginBackgroundProtection(label: "FoundationAI-Antwort") { [weak self] in
+            guard let self, self.isGenerating else { return }
+            self.generationTask?.cancel()
+            self.generationTask = nil
+            self.isGenerating = false
+            self.generationPhase = .idle
+            self.saveConversations()
+        }
+
         generationTask = Task { [weak self] in
             guard let self else { return }
+            if shouldNotifyBackground {
+                _ = await BackgroundCompletionService.shared.requestNotificationPermissionIfNeeded()
+            }
             do {
                 let outcome = try await self.service.streamReply(
                     conversationID: conversationID,
@@ -512,6 +528,13 @@ final class ChatStore {
                 self.saveConversations()
                 AppHaptics.success(enabled: self.preferences.hapticsEnabled)
 
+                if shouldNotifyBackground && !outcome.finalText.isEmpty {
+                    await BackgroundCompletionService.shared.notifyReplyReadyIfInBackground(
+                        chatTitle: chatTitle,
+                        replyText: finalBody
+                    )
+                }
+
                 if autoSpeakReply && !outcome.finalText.isEmpty {
                     self.voice.speak(
                         text: finalBody,
@@ -519,11 +542,14 @@ final class ChatStore {
                         preferredVoiceIdentifier: self.preferences.selectedVoiceIdentifier
                     )
                 }
+
+                BackgroundCompletionService.shared.endBackgroundProtection()
             } catch is CancellationError {
                 self.isGenerating = false
                 self.generationPhase = .idle
                 self.generationTask = nil
                 self.saveConversations()
+                BackgroundCompletionService.shared.endBackgroundProtection()
             } catch {
                 self.updateAssistantMessage(
                     conversationID: conversationID,
@@ -540,6 +566,7 @@ final class ChatStore {
                 self.generationTask = nil
                 self.saveConversations()
                 AppHaptics.warning(enabled: self.preferences.hapticsEnabled)
+                BackgroundCompletionService.shared.endBackgroundProtection()
             }
         }
     }

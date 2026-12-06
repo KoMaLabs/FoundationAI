@@ -2,10 +2,11 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.6 – Scrollbare Tabellen, deutsches Datum & schneller Mikrofon-Start)
+## Übergabe (Stand 2026-12-06, Version 2.7 – GitHub aktiv, Hintergrund-Fertigrechnen & stummer Fertig-Hinweis)
 
 **Wo wir stehen:**
-- **Version 2.6** ergänzt horizontal scrollbare Markdown-Tabellen im Chat (`MarkdownTableCard`), deutsches Datumsformat statt `YYYY-MM-DD` bei Wetter & Antworten (`GermanDateFormatter`) sowie einen verzögerungsfreien Mikrofon-Start über eine eigene `userInteractive`-Audio-Queue (`ActiveAudioBridge` in `VoiceService`).
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.7) sind mit klarer Schritt-für-Schritt-Historie gepusht; Max kann das Projekt ab sofort nach `Doku/ZWEITER-MAC.md` klonen, und die `AKTIV.lock`-Ampel ist für beide KIs scharf.
+- **Version 2.7** ergänzt das **Hintergrund-Fertigrechnen** (`BackgroundCompletionService` via `beginBackgroundTask`, ~25–30 s) inklusive stummem, unaufdringlichem Fertig-Banner, das sich von selbst wieder aus der Mitteilungszentrale aufräumt (umschaltbar in den Einstellungen).
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -14,8 +15,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf echtem iPhone & iPhone Duo (Flugmodus-Test):** Version 2.0 auf Konrads iPhone und Max' iPhone Duo installieren und im Flugmodus testen: Einsprechen & Vorlesen, PDF/Foto-Analyse, Image Playground + Foto-Download, Projekte mit übergeordneter Anweisung, Chat-Referenzen und den linken Drawer. Feedback & Bugfixes danach gezielt abarbeiten.
-2. **GitHub-Repository `KoMaLabs/FoundationAI` verknüpfen:** Repo unter `KoMaLabs` anlegen, Remote setzen und pushen, damit Max es nach `Doku/ZWEITER-MAC.md` klonen kann.
+1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.7 auf beiden Geräten testen (Hintergrund-Fertigrechnen + stummes Banner, Python-Ausführung + Offline-Vorladen, Tabellen, GPS-Wetter, reines Schwarz + schwebende einklappbare Glass-Seitenleiste) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -25,6 +25,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.7** GitHub-Repository `KoMaLabs/FoundationAI` mit vollständiger Commit-Historie verknüpft, `AKTIV.lock` scharf geschaltet, Hintergrund-Fertigrechnen (`BackgroundCompletionService` via `beginBackgroundTask`) und stummes, selbst-aufräumendes Fertig-Banner eingebaut (Konrad, 2026-12-06).
 - **2.6** Horizontal scrollbare Markdown-Tabellen im Chat (`MarkdownBlock.table` + `MarkdownTableCard`), deutsches Datumsformat statt `YYYY-MM-DD` (`GermanDateFormatter` in `WebSearchService` & Prompt) und schneller Mikrofon-Start auf eigener Audio-Queue (`VoiceService` `ActiveAudioBridge`) (Konrad, 2026-12-06).
 - **2.5** Reines OLED-Schwarz im Dark Mode, 6 wählbare Akzent-Nuancen (Standard: neutrales Graphit), einheitliche animierte schwebende Liquid-Glass-Seitenleiste oben/links/unten bündig auf zugeklapptem & aufgeklapptem iPhone Duo (komplett einklappbar für 100 % Chat-Breite) & `StylePickerView` mit klaren Erklärungen & Beispielen für alle 5 Antwort-Stile (Konrad, 2026-12-06).
 - **2.4** Echtes Python 3 im Chat (`PythonRunnerService` via Pyodide + Offline-Cache, „▶ Ausführen“ & Inline-Bearbeiten auf jedem Python-Codeblock inkl. `matplotlib`-Grafiken & „In Fotos sichern“, eigener `PythonScratchpadView`), natives Sofort-Diagramm-Tool (`CreateChartTool` + `ChartCardView`), deutsche Stimmen-Auswahl (Anna Premium / Siri + Probehören + iOS-Einstellungen) & ruhige `Lokal` / `Lokal · Web`-Unterschrift unter Antworten (Konrad, 2026-12-06).

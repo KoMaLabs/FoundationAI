@@ -11,6 +11,10 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 16:55 (Konrad, mit Gemini/Antigravity):** **Version 2.7 – GitHub-Verknüpfung (`KoMaLabs/FoundationAI`), Hintergrund-Fertigrechnen & stummer selbst-aufräumender Fertig-Hinweis:**
+  - **GitHub-Repo verbunden:** `git@github.com:KoMaLabs/FoundationAI.git` mit vollständiger schrittweiser Commit-Historie ab Version 1.0 gepusht; ab jetzt greift bei jeder Aufgabe die verbindliche `AKTIV.lock`-Ampel für Konrad & Max.
+  - **Hintergrund-Fertigrechnen (`BackgroundCompletionService.swift`):** `UIApplication.beginBackgroundTask` hält laufende Antworten beim Verlassen der App bis zu ~25–30 Sekunden im Hintergrund aktiv und sichert bei Zeitablauf den bisherigen Stand verlustfrei.
+  - **Unaufdringliches, selbst-aufräumendes Banner (`UNUserNotificationCenter`):** Wird eine Antwort im Hintergrund fertig, erscheint ein stummes Banner ohne Ton/Badge (klappt bei Dynamic-Island-Geräten sanft oben auf und funktioniert genauso auf allen anderen Apple-Geräten) und löscht sich nach ca. 8 Sekunden sowie beim Öffnen der App automatisch wieder aus der Mitteilungszentrale (abschaltbar in den Einstellungen).
 - **2026-12-06 16:49 (Konrad, mit Gemini/Antigravity):** **Version 2.6 – Horizontal scrollbare Markdown-Tabellen, deutsches Datumsformat & schneller Mikrofon-Start:**
   - **Horizontal scrollbare Markdown-Tabellen (`MarkdownBlock.table`, `MarkdownTableCard`):** Erkennt Standard-Markdown-Tabellen im Chat und rendert sie als saubere SwiftUI-`Grid`-Karten in einer horizontalen `ScrollView` – kein hässlicher Zeilenumbruch mehr, Spalten lassen sich nach links/rechts schieben. System-Prompt empfiehlt Tabellen automatisch bei Vergleichen & mehrtägigen Wettervorhersagen.
   - **Deutsches Datumsformat (`GermanDateFormatter.formatISODate`):** Wandelt Open-Meteo-ISO-Daten (`2026-12-06`) direkt in deutsches Format (`So., 06.12.`) um + klare Formatierungsregel im System-Prompt.
@@ -56,6 +60,10 @@
 
 ## Verlauf
 
+- **2.7 – 2026-12-06 16:56 (Konrad, mit Gemini/Antigravity)** GitHub-Repo `KoMaLabs/FoundationAI` verknüpft, Hintergrund-Fertigrechnen & stummer selbst-aufräumender Hinweis:
+  - **GitHub & `AKTIV.lock`:** Repository `KoMaLabs/FoundationAI` mit der gesamten schrittweisen Versionshistorie (1.0 → 2.7) hochgeladen; Live-Sperre über `AKTIV.lock` aktiv.
+  - **Hintergrund-Schutz (`BackgroundCompletionService.swift`, `ChatStore.swift`, `RootView.swift`, `SettingsView.swift`):** `beginBackgroundTask` lässt laufende Antworten nach dem Verlassen der App bis zu ~25–30 s sauber fertig rechnen (inkl. sicherem Zwischenspeichern bei Ablauf) und zeigt im Hintergrund ein stummes, unaufdringliches Banner, das sich nach wenigen Sekunden bzw. beim Öffnen der App von selbst wieder aus der Mitteilungszentrale löscht.
+  - **Geprüft:** Schnelltest **65/65 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) mit 0 Fehlern und 0 Warnungen.
 - **2.6 – 2026-12-06 16:50 (Konrad, mit Gemini/Antigravity)** Horizontal scrollbare Markdown-Tabellen, deutsches Datumsformat & sofortiger Mikrofon-Start:
   - **Markdown-Tabellen (`Shared/ChatCore.swift` `MarkdownBlock.table`, `MarkdownTextView.swift` `MarkdownTableCard`):** Vollständiges Parsing + saubere, horizontal scrollbare SwiftUI-`Grid`-Tabellen (ohne gequetschten Zeilenumbruch) inkl. Prompt-Hinweis für Vergleiche & Wettervorhersagen.
   - **Deutsches Datumsformat (`GermanDateFormatter.formatISODate`, `WebSearchService.swift`):** Keine amerikanischen/ISO-Daten (`2026-12-06`) mehr in Wettervorhersagen – immer `So., 06.12.` / `06.12.2026`.
