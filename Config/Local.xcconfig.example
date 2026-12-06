@@ -1,0 +1,5 @@
+// Kopiere diese Datei nach Config/Local.xcconfig und trage deine Werte ein. Local.xcconfig wird nicht hochgeladen.
+// Team-ID: Xcode → Settings → Accounts → dein Team (10 Zeichen).
+DEVELOPMENT_TEAM = ABCDE12345
+// Anfang der Bundle-ID, z. B. de.vorname – ergibt de.vorname.foundationai
+BUNDLE_ID_PREFIX = de.vorname

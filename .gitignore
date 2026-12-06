@@ -1,0 +1,12 @@
+# Persönliche Signierung (jeder hat seine eigene, siehe Config/Local.xcconfig.example)
+Config/Local.xcconfig
+
+# Xcode – persönliche Einstellungen und Build-Reste
+*.xcodeproj/project.xcworkspace/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+
+# macOS
+.DS_Store

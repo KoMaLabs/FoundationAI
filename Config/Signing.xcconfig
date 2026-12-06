@@ -1,0 +1,15 @@
+// Signierung – gilt für die gesamte App.
+// Gemeinsam für komaLabs: Beide melden sich in Xcode mit DERSELBEN komaLabs-Apple-ID an → dasselbe Team,
+// dieselbe Bundle-ID → EINE App auf allen iPhones (inkl. iPhone Duo, iPad & MacBook).
+//
+// VORTEIL BEI FOUNDATIONAI: Apples FoundationModels-Framework braucht KEIN bezahltes
+// Apple Developer Program und keine speziellen Entitlements – es läuft direkt mit dem
+// kostenlosen Personal Team (8ZPMUB2DH7) auf echten iPhones!
+DEVELOPMENT_TEAM = 8ZPMUB2DH7
+BUNDLE_ID_PREFIX = de.komalabs
+
+// App-Name auf dem Home-Bildschirm (kann hier zentral geändert werden).
+APP_DISPLAY_NAME = FoundationAI
+
+// Nur wer bewusst abweichen will (z. B. zum Testen mit eigener Apple-ID), legt Config/Local.xcconfig an – nicht im Repo.
+#include? "Local.xcconfig"
