@@ -396,7 +396,7 @@ struct ChatView: View {
                             },
                             onFixPythonError: { brokenCode, stderrText in
                                 let fixPrompt = """
-                                Dieser Python-Code hat folgenden Fehler geliefert. Bitte korrigiere genau die Fehlerstelle und gib mir den vollständig reparierten, sofort ausführbaren ```python Code zurück (nutze reines Standard-Python, numpy und matplotlib.pyplot mit plt.show() – keine erfundenen Hilfsfunktionen):
+                                Dieser Python-Code hat folgenden Fehler geliefert. Bitte korrigiere genau die Fehlerstelle und gib mir den vollständig reparierten, sofort ausführbaren ```python Code zurück. Nutze reines Standard-Python, numpy und matplotlib.pyplot mit plt.show() – vereinfache Daten am besten zu zwei flachen Listen (`x = [...]`, `y = [...]`) statt `split()` oder Tuple-Unpacking in Schleifen:
 
                                 ```python
                                 \(brokenCode)

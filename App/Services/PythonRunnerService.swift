@@ -562,6 +562,37 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
         plt.tight_layout(rect=[0, 0.04, 1, 1])
         plt.show()
 
+    def _fai_sanitize_user_code(src):
+        # Behebt automatisch typische 3B-On-Device-Muster wie `for a, b in strings: a, b = a.split("=")`
+        # per sicherem Python-AST, ohne gültigen Python-Code zu verändern.
+        import ast
+        try:
+            tree = ast.parse(src)
+        except Exception:
+            return src
+        changed = False
+        class _FixLoopSplit(ast.NodeTransformer):
+            def visit_For(self, node):
+                nonlocal changed
+                self.generic_visit(node)
+                if (isinstance(node.target, ast.Tuple) and len(node.target.elts) == 2
+                        and all(isinstance(e, ast.Name) for e in node.target.elts)
+                        and node.body and isinstance(node.body[0], ast.Assign)):
+                    first_name = node.target.elts[0].id
+                    val = node.body[0].value
+                    if (isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute)
+                            and val.func.attr == 'split'
+                            and isinstance(val.func.value, ast.Name)
+                            and val.func.value.id == first_name):
+                        node.target = ast.Name(id=first_name, ctx=ast.Store())
+                        changed = True
+                return node
+        new_tree = _FixLoopSplit().visit(tree)
+        if not changed:
+            return src
+        ast.fix_missing_locations(new_tree)
+        return compile(new_tree, '<string>', 'exec')
+
     create_chart = createChart
     `;
 
@@ -593,7 +624,8 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
     _ok = True
     try:
         _ns = {'__name__': '__main__', 'show_image': show_image, 'createChart': createChart, 'create_chart': createChart}
-        exec(_fai_user_code, _ns, _ns)
+        _fai_prepared = _fai_sanitize_user_code(_fai_user_code)
+        exec(_fai_prepared, _ns, _ns)
         # Falls matplotlib-Figuren offen blieben ohne plt.show(), trotzdem erfassen!
         try:
             import matplotlib.pyplot as plt

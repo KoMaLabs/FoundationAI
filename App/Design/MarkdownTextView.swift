@@ -407,7 +407,7 @@ struct PythonOutputPanel: View {
     }
 }
 
-// MARK: - Horizontal scrollbare, saubere Markdown-Tabelle (ohne hässliche Umbrüche)
+// MARK: - Moderne, randlose Markdown-Tabelle (füllt volle Breite oder scrollt sauber bei vielen Spalten)
 
 private struct MarkdownTableCard: View {
     @Environment(\.theme) private var theme
@@ -415,71 +415,64 @@ private struct MarkdownTableCard: View {
     let rows: [[String]]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                // Kopfzeile
+        ViewThatFits(in: .horizontal) {
+            tableGrid(expandToFullWidth: true)
+            ScrollView(.horizontal, showsIndicators: false) {
+                tableGrid(expandToFullWidth: false)
+            }
+        }
+        .background(theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(theme.border.opacity(0.75), lineWidth: 0.75)
+        )
+    }
+
+    private func tableGrid(expandToFullWidth: Bool) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            // Durchgehende, ruhige Kopfzeile ohne einzelne Zellen-Kästchen
+            GridRow {
+                ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
+                    inlineCellText(header)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.secondaryText)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: expandToFullWidth ? .infinity : nil, alignment: .leading)
+                }
+            }
+            .background(theme.secondarySurface.opacity(theme.isDark ? 0.75 : 0.85))
+
+            Rectangle()
+                .fill(theme.border.opacity(0.75))
+                .frame(height: 0.75)
+                .gridCellUnsizedAxes([.horizontal])
+
+            // Datenzeilen mit ruhigen horizontalen Haarlinien (keine vertikalen Gitterstriche)
+            ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                 GridRow {
-                    ForEach(Array(headers.enumerated()), id: \.offset) { colIndex, header in
-                        inlineCellText(header)
-                            .font(.subheadline.weight(.semibold))
+                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                        inlineCellText(cell)
+                            .font(.subheadline.monospacedDigit())
                             .foregroundStyle(theme.text)
                             .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(theme.secondarySurface.opacity(0.85))
-                            .overlay(alignment: .trailing) {
-                                if colIndex < headers.count - 1 {
-                                    Rectangle()
-                                        .fill(theme.border.opacity(0.55))
-                                        .frame(width: 0.75)
-                                }
-                            }
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: expandToFullWidth ? .infinity : nil, alignment: .leading)
                     }
                 }
+                .background(rowIndex.isMultiple(of: 2) ? Color.clear : theme.secondarySurface.opacity(theme.isDark ? 0.22 : 0.30))
 
-                Rectangle()
-                    .fill(theme.border)
-                    .frame(height: 1)
-                    .gridCellUnsizedAxes([.horizontal])
-
-                // Datenzeilen
-                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
-                    GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { colIndex, cell in
-                            inlineCellText(cell)
-                                .font(.subheadline.monospacedDigit())
-                                .foregroundStyle(theme.text)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(rowIndex.isMultiple(of: 2) ? theme.card : theme.secondarySurface.opacity(0.32))
-                                .overlay(alignment: .trailing) {
-                                    if colIndex < row.count - 1 {
-                                        Rectangle()
-                                            .fill(theme.border.opacity(0.4))
-                                            .frame(width: 0.75)
-                                    }
-                                }
-                        }
-                    }
-
-                    if rowIndex < rows.count - 1 {
-                        Rectangle()
-                            .fill(theme.border.opacity(0.55))
-                            .frame(height: 0.75)
-                            .gridCellUnsizedAxes([.horizontal])
-                    }
+                if rowIndex < rows.count - 1 {
+                    Rectangle()
+                        .fill(theme.border.opacity(0.45))
+                        .frame(height: 0.5)
+                        .gridCellUnsizedAxes([.horizontal])
                 }
             }
         }
-        .background(theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(theme.border.opacity(0.85), lineWidth: 1)
-        )
     }
 
     private func inlineCellText(_ raw: String) -> Text {
