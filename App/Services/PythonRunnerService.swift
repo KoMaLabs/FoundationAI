@@ -404,6 +404,165 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
             plt.show = _capture_show
         except Exception:
             pass
+    def _fai_parse_number(raw):
+        if isinstance(raw, (int, float)):
+            return float(raw)
+        import re
+        m = re.search(r'-?[0-9]+(?:[.,][0-9]+)*', str(raw))
+        if not m:
+            return None
+        s = m.group(0)
+        if '.' in s and ',' in s:
+            if s.rfind(',') > s.rfind('.'):
+                s = s.replace('.', '').replace(',', '.')
+            else:
+                s = s.replace(',', '')
+        elif s.count('.') > 1:
+            s = s.replace('.', '')
+        elif s.count(',') > 1:
+            s = s.replace(',', '')
+        elif s.count(',') == 1:
+            s = s.replace(',', '.')
+        try:
+            return float(s)
+        except Exception:
+            return None
+
+    def _fai_format_de(val, decimals=1):
+        if abs(val - round(val)) < 1e-6:
+            s = f"{int(round(val)):,}".replace(',', '.')
+            return s
+        s = f"{val:,.{decimals}f}".replace(',', '_').replace('.', ',').replace('_', '.')
+        return s
+
+    def _fai_normalize_date_labels(labels):
+        import re
+        iso_rx = re.compile(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})$')
+        years = {m.group(1) for lb in labels if (m := iso_rx.match(lb.strip()))}
+        include_year = len(years) > 1
+        out = []
+        for lb in labels:
+            m = iso_rx.match(lb.strip())
+            if m:
+                y, mo, d = m.group(1), m.group(2), m.group(3)
+                out.append(f"{d}.{mo}.{y}" if include_year else f"{d}.{mo}.")
+            else:
+                out.append(lb)
+        return out
+
+    def createChart(dataPairs="", kind="line", title="Diagramm", unit="", valueMode="discrete", **kwargs):
+        # Eingebaute Fallback-Brücke: Falls das On-Device-Modell createChart(...) in Python aufruft,
+        # zeichnet diese Funktion sofort eine gestochen scharfe matplotlib-Grafik statt NameError zu werfen.
+        import matplotlib
+        matplotlib.use('AGG')
+        import matplotlib.pyplot as plt
+        _fai_patch_matplotlib()
+
+        labels, values = [], []
+        raw_input = dataPairs or kwargs.get('data') or kwargs.get('points') or ''
+        if 'labels' in kwargs and 'values' in kwargs:
+            labels = [str(x) for x in kwargs['labels']]
+            values = [v for v in (_fai_parse_number(x) for x in kwargs['values']) if v is not None]
+        elif isinstance(raw_input, dict):
+            for k, v in raw_input.items():
+                num = _fai_parse_number(v)
+                if num is not None:
+                    labels.append(str(k))
+                    values.append(num)
+        elif isinstance(raw_input, (list, tuple)):
+            for item in raw_input:
+                if isinstance(item, (list, tuple)) and len(item) >= 2:
+                    num = _fai_parse_number(item[1])
+                    if num is not None:
+                        labels.append(str(item[0]))
+                        values.append(num)
+                elif isinstance(item, dict) and 'label' in item and 'value' in item:
+                    num = _fai_parse_number(item['value'])
+                    if num is not None:
+                        labels.append(str(item['label']))
+                        values.append(num)
+                else:
+                    s = str(item)
+                    sep = '=' if '=' in s else (':' if ':' in s else None)
+                    if sep:
+                        idx = s.rfind(sep)
+                        lb = s[:idx].strip(' -•*"' + chr(39))
+                        num = _fai_parse_number(s[idx+1:])
+                        if lb and num is not None:
+                            labels.append(lb)
+                            values.append(num)
+        else:
+            text = str(raw_input).replace(chr(10), ';')
+            for part in text.replace('|', ';').split(';'):
+                part = part.strip()
+                if not part:
+                    continue
+                sep = '=' if '=' in part else (':' if ':' in part else None)
+                if not sep:
+                    continue
+                idx = part.rfind(sep)
+                lb = part[:idx].strip(' -•*"' + chr(39))
+                num = _fai_parse_number(part[idx+1:])
+                if lb and num is not None:
+                    labels.append(lb)
+                    values.append(num)
+
+        if not labels or not values:
+            print("Keine gültigen Datenpunkte für Diagramm gefunden.")
+            return
+
+        labels = _fai_normalize_date_labels(labels)
+        kind_l = str(kind).strip().lower()
+        mode_l = str(valueMode).strip().lower()
+        fig, ax = plt.subplots(figsize=(6.4, 3.8), dpi=180)
+        fig.patch.set_facecolor('white')
+        ax.set_facecolor('white')
+        accent = '#2F5BE0'
+
+        if kind_l in ('pie', 'kreis', 'donut', 'torte'):
+            ax.pie([max(0.0, v) for v in values], labels=labels, autopct='%1.1f%%', startangle=90)
+        elif kind_l in ('bar', 'balken'):
+            bars = ax.bar(labels, values, color=accent, width=0.56, zorder=3)
+            for bar, val in zip(bars, values):
+                ax.annotate(_fai_format_de(val), xy=(bar.get_x() + bar.get_width()/2, val),
+                            xytext=(0, 5), textcoords='offset points', ha='center', va='bottom', fontsize=9, color='#333338')
+            ax.grid(axis='y', linestyle='--', alpha=0.35, zorder=0)
+        else:
+            x = list(range(len(labels)))
+            ax.plot(x, values, color=accent, linewidth=2.4, marker='o', markersize=6, zorder=4)
+            ax.fill_between(x, values, color=accent, alpha=0.14, zorder=2)
+            ax.set_xticks(x)
+            ax.set_xticklabels(labels)
+            for xi, val in zip(x, values):
+                ax.annotate(_fai_format_de(val), xy=(xi, val), xytext=(0, 8),
+                            textcoords='offset points', ha='center', va='bottom', fontsize=9, color='#333338')
+            ax.grid(axis='y', linestyle='--', alpha=0.35, zorder=0)
+
+        ax.set_title(str(title or 'Diagramm'), fontsize=13, fontweight='bold', pad=12, loc='left', color='#151517')
+        if unit and kind_l not in ('pie', 'kreis', 'donut', 'torte'):
+            ax.set_ylabel(str(unit), fontsize=10, color='#66666E')
+        for spine in ('top', 'right'):
+            if spine in ax.spines:
+                ax.spines[spine].set_visible(False)
+
+        if len(values) >= 2 and kind_l not in ('pie', 'kreis', 'donut', 'torte'):
+            u = f" {unit}" if unit else ""
+            if mode_l in ('cumulative', 'kumulativ', 'zählerstand', 'stand'):
+                delta = values[-1] - values[0]
+                sign = '+' if delta > 0 else ''
+                footer = f"Δ {sign}{_fai_format_de(delta)}{u} · Stand {_fai_format_de(values[-1])}{u}"
+            elif mode_l in ('level', 'zustand', 'messwert'):
+                delta = values[-1] - values[0]
+                sign = '+' if delta > 0 else ''
+                footer = f"{_fai_format_de(min(values))}–{_fai_format_de(max(values))}{u} · Δ {sign}{_fai_format_de(delta)}{u}"
+            else:
+                footer = f"Σ {_fai_format_de(sum(values))}{u} · Ø {_fai_format_de(sum(values)/len(values))}{u}"
+            fig.text(0.98, 0.015, footer, ha='right', va='bottom', fontsize=8.5, color='#66666E')
+
+        plt.tight_layout(rect=[0, 0.04, 1, 1])
+        plt.show()
+
+    create_chart = createChart
     `;
 
       window.runPythonPayload = async function(payload) {
@@ -411,13 +570,16 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
           const pyodide = await ensurePyodide();
           const code = payload.code || '';
 
-          if (/\\b(matplotlib|pyplot|numpy|np|PIL|Image|scipy|pandas|sympy)\\b/.test(code)) {
+          if (/\\b(matplotlib|pyplot|numpy|np|PIL|Image|scipy|pandas|sympy|createChart|create_chart)\\b/.test(code)) {
             post({ type: 'status', text: 'Lädt Python-Pakete (werden offline gecached)…' });
           } else {
             post({ type: 'status', text: 'Führt Python aus…' });
           }
 
           await pyodide.loadPackagesFromImports(code);
+          if (/\\b(createChart|create_chart)\\b/.test(code)) {
+            await pyodide.loadPackage(['matplotlib']);
+          }
           pyodide.runPython(setupHelperPython);
           pyodide.globals.set('_fai_user_code', code);
 
@@ -430,7 +592,7 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
     sys.stdout, sys.stderr = _out, _err
     _ok = True
     try:
-        _ns = {'__name__': '__main__', 'show_image': show_image}
+        _ns = {'__name__': '__main__', 'show_image': show_image, 'createChart': createChart, 'create_chart': createChart}
         exec(_fai_user_code, _ns, _ns)
         # Falls matplotlib-Figuren offen blieben ohne plt.show(), trotzdem erfassen!
         try:

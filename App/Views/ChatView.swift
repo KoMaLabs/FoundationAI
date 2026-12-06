@@ -396,13 +396,13 @@ struct ChatView: View {
                             },
                             onFixPythonError: { brokenCode, stderrText in
                                 let fixPrompt = """
-                                Dieser Python-Code hat folgenden Fehler geliefert – bitte korrigiere ihn und gib mir den reparierten ```python Code:
+                                Dieser Python-Code hat folgenden Fehler geliefert. Bitte korrigiere genau die Fehlerstelle und gib mir den vollständig reparierten, sofort ausführbaren ```python Code zurück (nutze reines Standard-Python, numpy und matplotlib.pyplot mit plt.show() – keine erfundenen Hilfsfunktionen):
 
                                 ```python
                                 \(brokenCode)
                                 ```
 
-                                Fehler:
+                                Fehlermeldung:
                                 \(stderrText)
                                 """
                                 store.sendMessage(fixPrompt)
@@ -1161,12 +1161,16 @@ private struct MessageRowView: View {
 
                         Spacer()
 
-                        // Dezente, ruhige Herkunfts-Unterschrift (kein Bubble-Ballast)
+                        // Dezenter Zeitstempel (Tag.Monat., Uhrzeit) + winziges Herkunftssymbol (Schloss lokal / Globus Web)
                         HStack(spacing: 4) {
                             Image(systemName: message.webSources.isEmpty ? "lock.fill" : "globe")
-                                .font(.system(size: 10))
-                            Text(message.webSources.isEmpty ? "Lokal" : "Lokal · Web")
-                                .font(.caption2.weight(.medium))
+                                .font(.system(size: 9.5))
+                            if !message.webSources.isEmpty {
+                                Text("Web ·")
+                                    .font(.caption2.weight(.medium))
+                            }
+                            Text(TemporalContextFormatter.messageFooterStamp(for: message.createdAt))
+                                .font(.caption2.monospacedDigit())
                         }
                         .foregroundStyle(theme.secondaryText.opacity(0.62))
                     }

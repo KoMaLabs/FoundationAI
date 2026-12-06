@@ -748,10 +748,11 @@ final class FoundationAIService: @unchecked Sendable {
         var latestContent = ""
         for try await snapshot in stream {
             try Task.checkCancellation()
-            latestContent = snapshot.content
+            latestContent = TemporalContextFormatter.stripLeakedTimestampPrefix(snapshot.content)
             await onToken(latestContent)
         }
-        return latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return TemporalContextFormatter.stripLeakedTimestampPrefix(latestContent)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func executeTextStream(
@@ -770,10 +771,11 @@ final class FoundationAIService: @unchecked Sendable {
         var latestContent = ""
         for try await snapshot in stream {
             try Task.checkCancellation()
-            latestContent = snapshot.content
+            latestContent = TemporalContextFormatter.stripLeakedTimestampPrefix(snapshot.content)
             await onToken(latestContent)
         }
-        return latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return TemporalContextFormatter.stripLeakedTimestampPrefix(latestContent)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func makeSession(
@@ -823,17 +825,13 @@ final class FoundationAIService: @unchecked Sendable {
                     )
                 )
             case .assistant:
-                let stampedAssistantText = TemporalContextFormatter.stampHistoryMessage(
-                    text: message.text,
-                    createdAt: message.createdAt,
-                    previousCreatedAt: previousDate,
-                    now: now
-                )
+                // Wichtig: KI-Antworten im Verlauf bewusst NICHT mit einem Zeitstempel präfixieren,
+                // damit das kompakte 3B-Modell niemals Zeitstempel in seine eigene Ausgabe imitiert.
                 entries.append(
                     .response(
                         Transcript.Response(
                             assetIDs: [],
-                            segments: [.text(Transcript.TextSegment(content: stampedAssistantText))]
+                            segments: [.text(Transcript.TextSegment(content: message.text))]
                         )
                     )
                 )

@@ -1251,7 +1251,7 @@ public enum InstructionComposer {
             """
             Zeit- & Zahlenverständnis:
             - Nutze die obigen Kalender-Anker (Heute, Gestern, Vorgestern, Morgen, Vor einem Jahr) exakt, statt relative Daten im Kopf auszurechnen.
-            - Beachte die Zeitstempel `[…]` am Anfang von Chat-Nachrichten: Sie zeigen, wann etwas geschrieben wurde und wie viel Zeit seither vergangen ist.
+            - Interne Zeit-Hinweise an Nutzer-Nachrichten zeigen dir, wann etwas geschrieben wurde – wiederhole solche Zeitstempel oder eckige Klammern (`[Jetzt: …]`, `[Heute, …]`, `(Zeit: …)`) NIEMALS in deiner eigenen Antwort.
             - Unterscheide klar zwischen Einzelwerten (z. B. 8 kWh Verbrauch an einem Tag) und aufsummierten Zählerständen bzw. Beständen (z. B. Stromzähler, Kilometerstand, Kontostand, Gewicht). Addiere Zählerstände oder Bestände NIEMALS zusammen – berechne stattdessen die Veränderung (Differenz = neuer Stand minus alter Stand).
             - Wenn eine diktierte Zahl offensichtlich zerrissen oder widersprüchlich wirkt (z. B. „1000 65“ direkt nach „1062“), weise kurz und freundlich auf den möglichen Diktatfehler hin oder frag nach, statt still eine falsche Kommazahl zu raten.
             """
@@ -1289,9 +1289,9 @@ public enum InstructionComposer {
         var toolHints: [String] = []
         toolHints.append("Formatierung: Nutze für Daten immer das deutsche Format (z. B. 06.12.2026 oder So., 06.12.), niemals YYYY-MM-DD. Wenn sich Werte gut vergleichen lassen (z. B. Wettervorhersage über mehrere Tage, Zeitpläne, Vergleiche, Kosten), stelle sie übersichtlich als Markdown-Tabelle (`| Tag | Tiefst | Höchst | Wetter |`) dar.")
         if hasChartTool {
-            toolHints.append("Nutze `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Zählerstände, Ausgaben, Messwerte über Daten) als Grafik oder Diagramm sehen möchte – die App zeichnet dann sofort ein echtes Diagramm direkt im Chat. Wähle bei Verläufen über Daten standardmäßig `kind: \"line\"`, bei Zählerständen/Beständen unbedingt `valueMode: \"cumulative\"` (oder `\"level\"` bei Temperatur/Gewicht/Kontostand) und nutze immer deutsches Datumsformat (z. B. 05.12.2026).")
+            toolHints.append("Nutze das direkte App-Werkzeug `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Zählerstände, Ausgaben, Messwerte) als Grafik sehen möchte – rufe es als Werkzeug auf und schreibe es NICHT als Python-Codeblock. Wähle bei Verläufen über Daten standardmäßig `kind: \"line\"`, bei Zählerständen/Beständen unbedingt `valueMode: \"cumulative\"` (oder `\"level\"` bei Temperatur/Gewicht/Kontostand) und nutze immer deutsches Datumsformat (z. B. 05.12.2026).")
         }
-        toolHints.append("Python-Code-Ausführung: Die App kann jeden ```python Codeblock (mit Standardbibliothek, numpy und matplotlib.pyplot inkl. plt.show()) direkt per Knopfdruck auf dem Gerät ausführen. Wenn der Nutzer nach Python-Code, Berechnungen oder matplotlib-Plots fragt, schreibe sauberen, sofort ausführbaren ```python Code.")
+        toolHints.append("Python-Code-Ausführung: Die App kann jeden ```python Codeblock (mit Standardbibliothek, numpy und matplotlib.pyplot inkl. plt.show()) direkt per Knopfdruck auf dem Gerät ausführen. Wenn der Nutzer ausdrücklich nach Python-Code, Berechnungen oder matplotlib-Plots fragt, schreibe sauberen, sofort ausführbaren ```python Code mit `matplotlib.pyplot` und `plt.show()`.")
         if hasWebSearchTool {
             toolHints.append("Nutze `searchWeb` selbstständig, wenn der Nutzer nach aktuellen Ereignissen, Wetter, Ergebnissen, Preisen oder Fakten fragt, die du lokal nicht sicher wissen kannst.")
         }
@@ -2462,7 +2462,38 @@ public enum TemporalContextFormatter {
         return dateFormatter.string(from: date)
     }
 
-    /// Versieht eine historische Nachricht mit kompaktem Zeitstempel, Alter und ggf. Pausen-Abstand zur Vor-Nachricht.
+    /// Kurzer, ruhiger Zeitstempel für die Fußzeile unter einer Chat-Antwort (Tag.Monat., Uhrzeit – ohne Jahr, z. B. „06.12., 17:24“).
+    public static func messageFooterStamp(for date: Date, calendar: Calendar = .current) -> String {
+        var cal = calendar
+        cal.locale = germanLocale
+        let formatter = DateFormatter()
+        formatter.calendar = cal
+        formatter.locale = germanLocale
+        formatter.timeZone = cal.timeZone
+        formatter.dateFormat = "dd.MM., HH:mm"
+        return formatter.string(from: date)
+    }
+
+    /// Entfernt versehentlich vom On-Device-Modell imitierte interne Zeitstempel am Anfang einer Antwort
+    /// (z. B. „[Jetzt: Heute, 17:24]“ oder „[Heute, 17:24 · vor 2 Min.]“), sodass sie nie im Chat sichtbar werden.
+    public static func stripLeakedTimestampPrefix(_ text: String) -> String {
+        let pattern = #"^\s*(?:\[(?:Jetzt|Heute|Gestern|Vorgestern|\d{2}\.\d{2}\.(?:\d{4})?)[^\]]*\]|\((?:Interne Zeitinfo|Zeit)[^\)]*\))\s*"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return text
+        }
+        var result = text
+        for _ in 0..<3 {
+            let range = NSRange(result.startIndex..., in: result)
+            guard let match = regex.firstMatch(in: result, range: range),
+                  let swiftRange = Range(match.range, in: result) else {
+                break
+            }
+            result.removeSubrange(swiftRange)
+        }
+        return result
+    }
+
+    /// Versieht eine historische Nutzer-Nachricht mit kompaktem internem Zeit-Hinweis am Ende (damit das Modell ihn nie imitiert).
     public static func stampHistoryMessage(
         text: String,
         createdAt: Date,
@@ -2483,10 +2514,10 @@ public enum TemporalContextFormatter {
             }
         }
 
-        return "[\(parts.joined(separator: " · "))]\n\(text)"
+        return "\(text)\n(Zeit: \(parts.joined(separator: " · ")))"
     }
 
-    /// Versieht die aktuelle Nutzer-Nachricht mit aktuellem Zeitstempel und Abstand zur letzten Nachricht im Verlauf.
+    /// Versieht die aktuelle Nutzer-Nachricht mit aktuellem internem Zeit-Hinweis (nicht wiederholen).
     public static func stampCurrentPrompt(
         text: String,
         lastHistoryMessageDate: Date?,
@@ -2503,7 +2534,7 @@ public enum TemporalContextFormatter {
                 parts.append("letzte Nachricht vor \(formatElapsed(seconds: gap))")
             }
         }
-        return "[\(parts.joined(separator: " · "))]\n\(text)"
+        return "\(text)\n(Zeit: \(parts.joined(separator: " · ")))"
     }
 }
 

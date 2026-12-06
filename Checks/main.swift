@@ -442,6 +442,17 @@ check(WebSearchHeuristics.isDirectWeatherLookup(prompt: "Was soll ich heute bei 
 check(WebSearchHeuristics.formatTemperature(-0.9) == "−0,9 °C", "Negative Temperatur behält sauberes Minuszeichen & deutsches Komma: \(WebSearchHeuristics.formatTemperature(-0.9))")
 check(WebSearchHeuristics.formatTemperatureExplicitForModel(-1.2).contains("minus 1,2 °C"), "Explizite Modell-Temperatur schreibt minus aus: \(WebSearchHeuristics.formatTemperatureExplicitForModel(-1.2))")
 
+// 17. Kein Timestamp-Leck in Antworten & dezente Zeit-Fußzeile (v2.15)
+let leaked1 = TemporalContextFormatter.stripLeakedTimestampPrefix("[Jetzt: Heute, 17:24]\nHier ist die gewünschte Grafik:")
+check(leaked1 == "Hier ist die gewünschte Grafik:", "Geleaktes [Jetzt: Heute, 17:24] wird sauber entfernt: \(leaked1)")
+let leaked2 = TemporalContextFormatter.stripLeakedTimestampPrefix("(Zeit: Heute, 17:24 · vor 2 Min.) Hallo!")
+check(leaked2 == "Hallo!", "Geleaktes (Zeit: …) wird sauber entfernt: \(leaked2)")
+let cleanReply = TemporalContextFormatter.stripLeakedTimestampPrefix("Normale Antwort [mit Klammer] mitten im Text.")
+check(cleanReply == "Normale Antwort [mit Klammer] mitten im Text.", "Normale eckige Klammern im Text bleiben unangetastet")
+
+let footerStamp = TemporalContextFormatter.messageFooterStamp(for: refDate, calendar: testCal)
+check(footerStamp == "06.12., 16:46", "Fußzeilen-Zeitstempel zeigt kompakt Tag.Monat., Uhrzeit ohne Jahr: \(footerStamp)")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

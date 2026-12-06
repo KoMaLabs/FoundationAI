@@ -35,6 +35,20 @@ struct SidebarView: View {
         ConversationFilter.groupByDate(filteredConversations)
     }
 
+    private var sidebarLocalStatusLabel: String {
+        if !store.network.isOnline || store.preferences.webSearchMode == .off {
+            return "100 % Lokal auf dem Gerät"
+        }
+        switch store.preferences.webSearchMode {
+        case .auto:
+            return "Modell lokal · Auto-Web"
+        case .always:
+            return "Modell lokal · Websuche aktiv"
+        case .off:
+            return "100 % Lokal auf dem Gerät"
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Großzügiger Kopf mit bündigem Safe-Area-Abstand oben
@@ -142,25 +156,40 @@ struct SidebarView: View {
             .frame(maxHeight: .infinity)
             .scrollDismissesKeyboard(.interactively)
 
-            // Bündige, großzügige Fußzeile (Einstellungen)
-            Button(action: onOpenSettings) {
-                HStack(spacing: 12) {
-                    Image(systemName: "gearshape")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(theme.secondaryText)
-                        .frame(width: 36, height: 36)
-                        .background(theme.secondarySurface.opacity(0.75), in: Circle())
-                    Text("Einstellungen")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(theme.text)
+            // Ruhige, unaufdringliche Lokal-Bestätigung & Einstellungen-Fußzeile
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(store.diagnostics.status == .ready ? theme.ok : theme.secondaryText.opacity(0.5))
+                        .frame(width: 6, height: 6)
+                    Text(sidebarLocalStatusLabel)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(theme.secondaryText.opacity(0.8))
+                        .lineLimit(1)
                     Spacer()
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 54)
-                .contentShape(Rectangle())
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+
+                Button(action: onOpenSettings) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "gearshape")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(theme.secondaryText)
+                            .frame(width: 36, height: 36)
+                            .background(theme.secondarySurface.opacity(0.75), in: Circle())
+                        Text("Einstellungen")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(theme.text)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, min(24, max(10, bottomSafeInset * 0.65)))
+            .padding(.bottom, min(24, max(8, bottomSafeInset * 0.65)))
         }
         .alert("Chat umbenennen", isPresented: Binding(
             get: { renamingConversation != nil },

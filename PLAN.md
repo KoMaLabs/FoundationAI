@@ -2,12 +2,12 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.14 – Python-Fix, überlappungsfreie Settings & flaches Hell-/Dunkel-Icon)
+## Übergabe (Stand 2026-12-06, Version 2.15 – Python `createChart`-Brücke, saubere Zeit-Fußzeile & Lokal-Status)
 
 **Wo wir stehen:**
-- **Version 2.14** behebt den Python-JavaScript-Promise-Fehler (*„Nicht unterstützter Typ“* in `PythonRunnerService`), die überlappenden Python-Buttons in den Einstellungen (`SettingsView`) sowie das doppelte *„Anna (Premium) (Premium)“* in `VoiceService`.
-- **Versionen 2.8–2.13** brachten das flache variable Hell-/Dunkel-/Tinted-App-Icon, den Seitenleisten-Tastatur-Fix, 100 % verifiziertes DWD-/Open-Meteo-Wetter inkl. direkter meteoblue/Windy-Ortslinks, Zeitbewusstsein, klügere Diagramme, konzentrische Liquid-Glass-Seitenleiste, ausgewogenen Hellmodus, freie Akzentfarbe, neue Einstellungen, markante KI-Begrüßung & kurze KI-Chat-Titel.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.14) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.15** löst den Python-`NameError: createChart` allgemein und dauerhaft über eine eingebaute `matplotlib`-Brücke direkt in der Python-Umgebung, entfernt geleakte `[Jetzt: …]`-Zeitstempel komplett aus KI-Antworten, zeigt statt „Lokal“ unter jeder Antwort dezent Datum & Uhrzeit (`06.12., 17:24`) mit kleinem Schloss-/Globus-Symbol und ergänzt eine ruhige „Lokal“-Bestätigung in der Seitenleiste.
+- **Versionen 2.8–2.14** brachten Python-Promise-Fix, flaches variables Hell-/Dunkel-/Tinted-App-Icon, Seitenleisten-Tastatur-Fix, 100 % verifiziertes DWD-/Open-Meteo-Wetter inkl. direkter meteoblue/Windy-Ortslinks, Zeitbewusstsein, klügere Diagramme, konzentrische Liquid-Glass-Seitenleiste, ausgewogenen Hellmodus, freie Akzentfarbe, neue Einstellungen, markante KI-Begrüßung & kurze KI-Chat-Titel.
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.15) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -16,7 +16,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.14 auf beiden Geräten testen (Python „Offline testen“ & Code-Ausführung ohne JS-Fehler, flaches variables Hell-/Dunkel-App-Icon, Seitenleiste bei offener Tastatur, exaktes DWD-Wetter + direkter meteoblue/Windy-Ortslink, markante KI-Begrüßung & kurze KI-Chat-Titel, Zeitbewusstsein & Zählerstand-Diagramm) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.15 auf beiden Geräten testen (Python-Plots inkl. eingebauter `createChart`-Brücke, saubere KI-Antworten ohne `[Jetzt: …]`-Leck, dezente `06.12., 17:24`-Fußzeile + Lokal-Hinweis in der Seitenleiste, flaches Hell-/Dunkel-Icon, DWD-Wetter + Orts-Links, KI-Begrüßung & kurze Chat-Titel) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -26,6 +26,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.15** Eingebaute `createChart`-Brücke in `PythonRunnerService` (löst `NameError: createChart` dauerhaft per `matplotlib`), 3-fach geschützter Timestamp-Filter (kein `[Jetzt: …]` mehr im Chat), dezente Zeit-Fußzeile (`06.12., 17:24`) unter Antworten & ruhige Lokal-Bestätigung in der Seitenleiste (Konrad, 2026-12-06).
 - **2.14** Python-JS-Promise-Fehler (*„Nicht unterstützter Typ“*) in `PythonRunnerService` behoben, überlappende Python-Buttons in `SettingsView` sauber getrennt und doppeltes *„Anna (Premium) (Premium)“* in `VoiceService` entfernt (Konrad, 2026-12-06).
 - **2.13** Flaches, minimalistisches App-Icon ohne Farbverlauf mit nativen iOS-Varianten für Hell (weißer Grund), Dunkel (dunkler Grund) und Tinted sowie passend variablem Markensymbol in den Einstellungen (Konrad, 2026-12-06).
 - **2.12** Seitenleisten-Tastatur-Bug auf aufgeklapptem iPhone Duo / iPad behoben: keine doppelte Tastatur-Safe-Area mehr, sodass Projekte, Chatverlauf und „Einstellungen“ auch beim Tippen voll sichtbar und geschmeidig scrollbar bleiben (Konrad, 2026-12-06).
