@@ -100,6 +100,7 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
    - **Genau 1× Schnelltest** (wenn Logik betroffen): `swiftc Shared/ChatCore.swift Checks/main.swift -o /tmp/chatcheck && /tmp/chatcheck` → muss mit „ALLES OK“ enden.
    - **Genau 1× Bauen** (keine doppelten Debug-+Release-+Xcode-Builds): z. B. `xcodebuild -project FoundationAI.xcodeproj -scheme FoundationAI -configuration Debug -destination 'generic/platform=iOS' -allowProvisioningUpdates build` (oder ein einzelner Build über Xcode).
    - **Kein automatischer Simulator-Start & keine Screenshots/Bildanalyse im Normalfall!** Max und Konrad testen direkt auf ihren echten Geräten und melden konkretes Feedback. **Nur auf ausdrückliche Nachfrage** (z. B. *„mach mal Screenshots im Duo-Simulator“*) Simulatoren booten und Screenshots erstellen (**nie** `xcrun simctl io … screenConfig power` im Duo-Simulator).
+   - **Ausnahme Design & Oberflächen:** Sobald es um Design, Layout oder UI geht, sind Simulator-Screenshots **ausdrücklich erwünscht** – die KI prüft ihre Oberflächen-Änderungen dann selbst per Screenshot (iPhone + iPhone Duo, hell + dunkel), bevor sie sie als fertig meldet. (Max, 2026-12-06 22:14)
    - **Ehrlich sagen**, was nur am echten iPhone / iPhone Duo prüfbar ist (echtes Apple-Intelligence-Streaming, Antwortqualität auf Deutsch, Modell-Latenz).
 4. Version hochzählen (`MARKETING_VERSION`), Eintrag in `PROJEKT.md` (Verlauf, mit Datum + Uhrzeit + Max/Konrad).
 5. `PLAN.md` aktualisieren, `AKTIV.lock` löschen, klar auf Deutsch committen & pushen.
