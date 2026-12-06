@@ -647,6 +647,8 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let subtitle: String
+    public let detailDescription: String
+    public let exampleSnippet: String
     public let symbol: String
     public let systemInstructions: String
     public let starters: [StarterPrompt]
@@ -655,6 +657,8 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: String,
         name: String,
         subtitle: String,
+        detailDescription: String,
+        exampleSnippet: String,
         symbol: String,
         systemInstructions: String,
         starters: [StarterPrompt]
@@ -662,6 +666,8 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         self.id = id
         self.name = name
         self.subtitle = subtitle
+        self.detailDescription = detailDescription
+        self.exampleSnippet = exampleSnippet
         self.symbol = symbol
         self.systemInstructions = systemInstructions
         self.starters = starters
@@ -670,7 +676,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
     public static let general = AssistantPreset(
         id: "general",
         name: "Allgemein",
-        subtitle: "Hilfreicher Alltags-Assistent",
+        subtitle: "Ausgewogener Alltags-Assistent",
+        detailDescription: "Antwortet natürlich, klar strukturiert und ausgewogen – weder zu kurz noch zu lang. Ideal für alle normalen Fragen, Rezepte, Planung und Recherche.",
+        exampleSnippet: "Beispiel: Verständliche Erklärung in 1–2 kurzen Absätzen plus Stichpunkte bei Bedarf.",
         symbol: "bubble.left.and.text.bubble.right",
         systemInstructions: """
         Du bist ein ruhiger, hilfreicher und ehrlicher KI-Assistent, der vollständig offline direkt auf dem Apple-Gerät des Nutzers läuft.
@@ -708,7 +716,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
     public static let concise = AssistantPreset(
         id: "concise",
         name: "Kurz & präzise",
-        subtitle: "Direkt auf den Punkt, ohne Fülltext",
+        subtitle: "2–4 Sätze, null Fülltext",
+        detailDescription: "Streicht Einleitungen, Höflichkeitsfloskeln und lange Erklärungen. Liefert sofort das Ergebnis in 2 bis 4 Sätzen oder knappen Stichpunkten.",
+        exampleSnippet: "Beispiel: „SSD = Flash-Speicher, sehr schnell. HDD = Magnetscheibe, günstiger pro TB.“",
         symbol: "bolt",
         systemInstructions: """
         Du bist ein extrem präziser Offline-Assistent auf dem Gerät des Nutzers.
@@ -746,7 +756,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
     public static let tutor = AssistantPreset(
         id: "tutor",
         name: "Lernhelfer",
-        subtitle: "Schrittweise verstehen statt auswendig lernen",
+        subtitle: "Schrittweise verstehen mit Beispielen",
+        detailDescription: "Erklärt neue Themen langsam Schritt für Schritt mit anschaulichen Alltagsvergleichen, fasst die Kernidee zusammen und stellt bei Bedarf eine kurze Verständnisfrage.",
+        exampleSnippet: "Beispiel: „Stell dir Strom wie Wasser in einem Schlauch vor … Merksatz am Ende.“",
         symbol: "graduationcap",
         systemInstructions: """
         Du bist ein geduldiger Lernhelfer auf Deutsch.
@@ -785,6 +797,8 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: "editor",
         name: "Text-Feinschliff",
         subtitle: "Umformulieren, kürzen & korrigieren",
+        detailDescription: "Arbeitet wie ein Redakteur: Korrigiert Rechtschreibung, glättet holprige Sätze und passt den Ton an (locker oder sachlich). Zeigt erst die fertige Fassung, dann kurz die Änderungen.",
+        exampleSnippet: "Beispiel: Erst deine fertige E-Mail, darunter 2–3 Punkte, was verbessert wurde.",
         symbol: "pencil.and.outline",
         systemInstructions: """
         Du bist ein präziser deutscher Text-Redakteur.
@@ -822,7 +836,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
     public static let brainstorm = AssistantPreset(
         id: "brainstorm",
         name: "Brainstorming",
-        subtitle: "Frische Ideen & Perspektiven sammeln",
+        subtitle: "Frische Ideen & ungewöhnliche Blickwinkel",
+        detailDescription: "Denkt bewusst breiter und kreativer: Sortiert vielfältige Vorschläge nach Kategorien, meidet abgedroschene Standard-Tipps und ergänzt eine überraschende Alternative.",
+        exampleSnippet: "Beispiel: 6 geordnete Ideen + 1 unkonventionelle „Wildcard“-Idee.",
         symbol: "wand.and.stars",
         systemInstructions: """
         Du bist ein kreativer Ideengeber auf Deutsch.

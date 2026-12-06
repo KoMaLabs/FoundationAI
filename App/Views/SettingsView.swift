@@ -7,9 +7,11 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.supportsImagePlayground) private var supportsImagePlayground
     @AppStorage("app.appearance") private var appearanceRaw: String = AppAppearance.system.rawValue
+    @AppStorage("app.accentNuance") private var accentNuanceRaw: String = AccentNuance.graphite.rawValue
     @Bindable var store: ChatStore
 
     @State private var showDeleteAllAlert = false
+    @State private var showDefaultStylePicker = false
     @State private var customInstructionDraft = ""
     @State private var installedVoices: [InstalledGermanVoice] = []
     @State private var isPreloadingPython = false
@@ -20,6 +22,10 @@ struct SettingsView: View {
             get: { AppAppearance(rawValue: appearanceRaw) ?? .system },
             set: { appearanceRaw = $0.rawValue }
         )
+    }
+
+    private var selectedNuance: AccentNuance {
+        AccentNuance(rawValue: accentNuanceRaw) ?? .graphite
     }
 
     var body: some View {
@@ -199,14 +205,25 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                     .listRowBackground(theme.card)
 
-                    Picker("Standard-Modus", selection: Binding(
-                        get: { store.preferences.defaultPresetID },
-                        set: { newValue in
-                            store.updatePreferences { $0.defaultPresetID = newValue }
-                        }
-                    )) {
-                        ForEach(AssistantPreset.all) { preset in
-                            Text(preset.name).tag(preset.id)
+                    Button {
+                        showDefaultStylePicker = true
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Standard-Antwortstil")
+                                    .font(.body)
+                                    .foregroundStyle(theme.text)
+                                Text(AssistantPreset.byID(store.preferences.defaultPresetID).subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(theme.secondaryText)
+                            }
+                            Spacer()
+                            Text(AssistantPreset.byID(store.preferences.defaultPresetID).name)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(theme.secondaryText)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.secondaryText.opacity(0.6))
                         }
                     }
                     .listRowBackground(theme.card)
@@ -282,7 +299,7 @@ struct SettingsView: View {
                                     Text(isPreloadingPython ? "Lädt Python & matplotlib…" : "Für Offline vorladen")
                                         .font(.caption.weight(.semibold))
                                 }
-                                .foregroundStyle(.white)
+                                .foregroundStyle(theme.accentButtonForeground)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
                                 .background(theme.accent, in: Capsule())
@@ -311,13 +328,59 @@ struct SettingsView: View {
                         .foregroundStyle(theme.secondaryText)
                 }
 
-                // 4. Darstellung & Haptik
+                // 4. Darstellung & Akzent-Nuance
                 Section {
                     Picker("Darstellung", selection: appearanceBinding) {
                         ForEach(AppAppearance.allCases) { option in
                             Text(option.title).tag(option)
                         }
                     }
+                    .listRowBackground(theme.card)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Akzent-Nuance")
+                                .font(.body)
+                                .foregroundStyle(theme.text)
+                            Spacer()
+                            Text(selectedNuance.title)
+                                .font(.subheadline)
+                                .foregroundStyle(theme.secondaryText)
+                        }
+
+                        HStack(spacing: 14) {
+                            ForEach(AccentNuance.allCases) { nuance in
+                                let isSelected = (nuance == selectedNuance)
+                                Button {
+                                    accentNuanceRaw = nuance.rawValue
+                                    AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                                } label: {
+                                    ZStack {
+                                        Circle()
+                                            .fill(nuance.previewSwatch)
+                                            .frame(width: 34, height: 34)
+                                            .overlay(
+                                                Circle()
+                                                    .strokeBorder(theme.border, lineWidth: 1)
+                                            )
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(theme.text, lineWidth: isSelected ? 2 : 0)
+                                            .padding(-4)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(nuance.title)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 6)
                     .listRowBackground(theme.card)
 
                     Toggle("Haptisches Feedback", isOn: Binding(
@@ -329,7 +392,10 @@ struct SettingsView: View {
                     .tint(theme.accent)
                     .listRowBackground(theme.card)
                 } header: {
-                    Text("App")
+                    Text("Darstellung")
+                        .foregroundStyle(theme.secondaryText)
+                } footer: {
+                    Text("Im Dunkelmodus bleibt der Hintergrund immer reines Schwarz – die Nuance färbt nur dezente Akzente und deine Nachrichten.")
                         .foregroundStyle(theme.secondaryText)
                 }
 
@@ -390,6 +456,15 @@ struct SettingsView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(pythonStatusAlert ?? "")
+        }
+        .sheet(isPresented: $showDefaultStylePicker) {
+            StylePickerView(
+                title: "Standard-Antwortstil",
+                selectedPresetID: store.preferences.defaultPresetID,
+                hapticsEnabled: store.preferences.hapticsEnabled
+            ) { preset in
+                store.updatePreferences { $0.defaultPresetID = preset.id }
+            }
         }
         .alert("Alle Chats löschen?", isPresented: $showDeleteAllAlert) {
             Button("Abbrechen", role: .cancel) {}

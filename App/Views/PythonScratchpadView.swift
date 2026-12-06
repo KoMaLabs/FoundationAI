@@ -60,7 +60,7 @@ struct PythonScratchpadView: View {
                                         Text(isRunning ? "Läuft…" : "Ausführen")
                                             .font(.caption.weight(.semibold))
                                     }
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(theme.accentButtonForeground)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 7)
                                     .background(theme.accent, in: Capsule())

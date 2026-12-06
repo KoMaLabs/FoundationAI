@@ -11,6 +11,7 @@ struct ChatView: View {
     @Bindable var store: ChatStore
 
     let showDrawerButton: Bool
+    var isSidebarOpen: Bool = false
     let onOpenDrawer: () -> Void
     let onOpenSettings: () -> Void
     let onEditProject: (ChatProject) -> Void
@@ -28,6 +29,7 @@ struct ChatView: View {
     @State private var showImagePlayground = false
     @State private var imagePlaygroundConcept = ""
     @State private var showPythonScratchpad = false
+    @State private var showStylePicker = false
     @State private var previewImageAttachment: ChatAttachment?
 
     @State private var toastMessage: String?
@@ -150,7 +152,7 @@ struct ChatView: View {
         .navigationTitle(messages.isEmpty ? (activeProject?.name ?? "") : conversation.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showDrawerButton {
+            if showDrawerButton && !isSidebarOpen {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: onOpenDrawer) {
                         Image(systemName: "sidebar.left")
@@ -201,20 +203,10 @@ struct ChatView: View {
                         Label("Projekt", systemImage: "folder")
                     }
 
-                    Menu {
-                        ForEach(AssistantPreset.all) { preset in
-                            Button {
-                                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                                store.setPreset(preset.id)
-                            } label: {
-                                Label(
-                                    preset.name,
-                                    systemImage: store.activePreset.id == preset.id ? "checkmark" : preset.symbol
-                                )
-                            }
-                        }
+                    Button {
+                        showStylePicker = true
                     } label: {
-                        Label("Stil: \(store.activePreset.name)", systemImage: "sparkles")
+                        Label("Antwort-Stil: \(store.activePreset.name)", systemImage: "sparkles")
                     }
 
                     if !messages.isEmpty {
@@ -346,6 +338,16 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showPythonScratchpad) {
             PythonScratchpadView(hapticsEnabled: store.preferences.hapticsEnabled)
+        }
+        .sheet(isPresented: $showStylePicker) {
+            StylePickerView(
+                title: "Antwort-Stil wählen",
+                selectedPresetID: store.activePreset.id,
+                hapticsEnabled: store.preferences.hapticsEnabled
+            ) { preset in
+                store.setPreset(preset.id)
+                showToast("Stil: \(preset.name)")
+            }
         }
         .alert("Hinweis", isPresented: Binding(
             get: { alertMessage != nil },
@@ -628,7 +630,7 @@ struct ChatView: View {
                             } label: {
                                 Image(systemName: "arrow.up")
                                     .font(.body.weight(.bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(theme.accentButtonForeground)
                                     .frame(width: 40, height: 40)
                                     .background(
                                         store.diagnostics.status.canChat ? theme.accent : theme.secondaryText.opacity(0.4),

@@ -20,6 +20,7 @@ check(AssistantPreset.all.count == 5, "Es gibt 5 kuratierte Modi")
 check(AssistantPreset.byID("concise").id == "concise", "Preset-Lookup funktioniert")
 check(AssistantPreset.byID("unbekannt").id == AssistantPreset.general.id, "Unbekanntes Preset fällt auf Allgemein zurück")
 check(AssistantPreset.all.allSatisfy { $0.starters.count == 4 }, "Jedes Preset hat 4 Starter-Prompts")
+check(AssistantPreset.all.allSatisfy { !$0.detailDescription.isEmpty && !$0.exampleSnippet.isEmpty }, "Jeder Stil hat eine Erklärung & ein Beispiel")
 
 let defaultPrefs = ChatPreferences()
 let baseComposed = defaultPrefs.effectiveInstructions(for: "general")

@@ -2,10 +2,10 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.4 – Python-Ausführung + Charts, Stimmen-Auswahl & „Lokal“-Unterschrift)
+## Übergabe (Stand 2026-12-06, Version 2.5 – Pure Black, Akzent-Nuancen, schwebende einklappbare Glass-Leiste & Stil-Übersicht)
 
 **Wo wir stehen:**
-- **Version 2.4** bringt echtes **Python 3 (inkl. NumPy & Matplotlib)** direkt in jeden Codeblock im Chat (**„▶ Ausführen“** + Inline-Bearbeiten + Grafik-Download + Offline-Cache via Pyodide) sowie einen eigenen **Python-Playground** im `+`-Menü und ein natives **Sofort-Diagramm-Tool (`createChart`)**. Außerdem gibt es jetzt eine **deutsche Stimmen-Auswahl** (inkl. Anna Premium & installierte Siri-Stimmen + Probehören + iOS-Einstellungen-Link) und eine ruhige **`Lokal`** / **`Lokal · Web`**-Unterschrift unter jeder Antwort.
+- **Version 2.5** setzt Konrads Design-Feinschliff komplett um: reines OLED-Schwarz (`#000000`) im Dark Mode ohne Blaustich, 6 wählbare Akzent-Nuancen (Standard: neutrales **Graphit**), schwebende abgerundete Liquid-Glass-Seitenleiste oben/links/unten bündig und animiert auf zugeklapptem **und** aufgeklapptem iPhone Duo (inkl. komplettem Einklappen für maximale Chat-Breite) sowie das neue `StylePickerView`-Sheet mit klaren Erklärungen & Beispielen aller 5 Antwort-Stile.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -25,6 +25,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.5** Reines OLED-Schwarz im Dark Mode, 6 wählbare Akzent-Nuancen (Standard: neutrales Graphit), einheitliche animierte schwebende Liquid-Glass-Seitenleiste oben/links/unten bündig auf zugeklapptem & aufgeklapptem iPhone Duo (komplett einklappbar für 100 % Chat-Breite) & `StylePickerView` mit klaren Erklärungen & Beispielen für alle 5 Antwort-Stile (Konrad, 2026-12-06).
 - **2.4** Echtes Python 3 im Chat (`PythonRunnerService` via Pyodide + Offline-Cache, „▶ Ausführen“ & Inline-Bearbeiten auf jedem Python-Codeblock inkl. `matplotlib`-Grafiken & „In Fotos sichern“, eigener `PythonScratchpadView`), natives Sofort-Diagramm-Tool (`CreateChartTool` + `ChartCardView`), deutsche Stimmen-Auswahl (Anna Premium / Siri + Probehören + iOS-Einstellungen) & ruhige `Lokal` / `Lokal · Web`-Unterschrift unter Antworten (Konrad, 2026-12-06).
 - **2.3** Echter GPS-Standort (`LocationService` + `MKReverseGeocodingRequest`), direktes GPS-Wetter inkl. Bewölkung & Tag/Nacht (`Open-Meteo`), Multi-Turn-Folgefragen-Erkennung („Okay, ich bin gerade in Dresden“) & direkter Anti-Halluzinations-Schutz (Konrad, 2026-12-06).
 - **2.2** Minimalistisches Apple-Liquid-Glass-Redesign (`.glassEffect()`, schwebender linker Glass-Drawer, großzügige Treffflächen, alle Status-Bubbles & KI-Ballast entfernt), doppelter Senden-Knopf entfernt, kontinuierliches Mehr-Satz-Diktat repariert (`SpeechTranscriptAccumulator`, `.dictation`), ungewolltes Auto-Vorlesen abgeschaltet, Stopp-Pille & bestmögliche deutsche Stimme (Konrad, 2026-12-06).

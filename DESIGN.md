@@ -1,25 +1,13 @@
-# Design „Minimalistisch & Liquid Glass“ (Version 2.2, 2026-12-06)
+# Design „Pure Black & Liquid Glass“ (Version 2.5, 2026-12-06)
 
-Ziel: Ruhig, luftig, elegant und echt Apple-nativ – **kein** generischer KI-Dashboard-Look, keine unnötigen Status-Bubbles über dem Chat, keine fitzligen Mini-Knöpfe.
+Ziel: Ruhig, luftig, echt Apple-nativ – im Dunkelmodus **reines OLED-Schwarz (`#000000`)** ohne Blaustich, frei wählbare Akzent-Nuance und eine einheitliche schwebende Liquid-Glass-Seitenleiste für zugeklapptes & aufgeklapptes iPhone Duo.
 
-## Leitlinien (nach Konrads Echtgeräte-Feedback)
-- **Echtes iOS-26/27-Liquid-Glass:** Schwebende Bedienelemente (Composer-Pille, `+`-Knopf, schwebender linker Drawer mit 32-pt-Radius, dezente Glass-Vorschläge, Toast-Meldungen, Aufnahme-/Stopp-Pillen) nutzen Apples natives `.glassEffect(.regular.interactive())` und `GlassEffectContainer`.
-- **Lebendiger, ruhiger Grund (`AppGround`):** Zarter Verlauf mit sehr feinem Umgebungslicht, damit Liquid Glass sichtbar Tiefe bekommt statt auf einer toten grauen Fläche zu liegen. Vollflächig auch hinter dem 84-pt-Seitenstreifen des iPhone Duo.
-- **Null Ballast im Chat:** Keine „100 % Offline“- oder „Allgemein“-Bubbles über Nachrichten, keine wiederkehrenden „Apple KI · Lokal“-Kopfzeilen. Nur das Gespräch.
-- **Großzügige Treffflächen:** Knöpfe im Composer 38–48 pt, Zeilen im linken Drawer 48–54 pt, Aktions-Icons unter Antworten 36×36 pt. Niemals doppelte Senden-Knöpfe.
-- **Barrierefreiheit & Ruhe:** Keine Emojis in der Oberfläche (nur SF Symbols). Animationen weich (Spring 0,28–0,34 s) und respektieren „Bewegung reduzieren“.
-
-## Farben (nur zentral in `App/Design/Theme.swift`)
-| Rolle | Hell | Dunkel |
-|---|---|---|
-| Grund | `#F8F9FB` → `#F1F3F7` + feines Licht | `#12151C` → `#0D0F14` + feines Licht |
-| Karten / Listen | `#FFFFFF` | `#1A1E28` |
-| Nebenflächen | `#ECEFF5` | `#232836` |
-| Rand / Trenner | `#DDE2EC` | `#2B3142` |
-| Schrift / Nebentext | `#14171F` / `#5F6676` | `#F2F4F8` / `#959DAD` |
-| Akzent (Polar-Indigo) | `#3D5AFE` (Soft `#E8ECFF`) | `#7C96FF` (Soft `#1E2642`) |
-| Nutzer-Blase | `#223052` (Schrift `#F8F9FB`) | `#2E3E68` (Schrift `#F2F4F8`) |
-
-## Geräte
-- **iPhone & zugeklapptes iPhone Duo:** Schwebender abgerundeter Liquid-Glass-Drawer von links (per Sidebar-Knopf oder linkem Rand-Wisch).
-- **Aufgeklapptes iPhone Duo (≥ 600 pt), iPad & Apple-Silicon-MacBook:** Luftiges 2-Spalten-`NavigationSplitView`.
+## Leitlinien (nach Konrads Feedback)
+- **Reines Schwarz im Dunkelmodus:** Hintergrund immer `#000000`, Karten & schwebende Seitenleiste leicht abgesetzt in neutralem Anthrazit (`#121214` / `#141416`) – unabhängig von der gewählten Nuance.
+- **Frei wählbare Akzent-Nuance (`AccentNuance` in `Theme.swift`):** Standard ist zeitloses neutrales **Graphit** (ohne Blau); in den Einstellungen wählbar: *Graphit*, *Salbei*, *Bernstein*, *Koralle*, *Ozean*, *Lavendel*.
+- **Schwebende Liquid-Glass-Seitenleiste (`RootView` + `SidebarView`):**
+  - Auf **zugeklapptem & aufgeklapptem iPhone Duo**, iPhone, iPad & MacBook als schwebendes abgerundetes Liquid-Glass-Panel (`32 pt` Radius) eine Ebene vor dem Hintergrund – oben, links und unten bündig (ohne großen Leerraum unten).
+  - Immer gemountet → butterweiche Slide-Animation von links beim Öffnen/Schließen.
+  - Auch im aufgeklappten Zustand komplett einklappbar (`sidebar.left`), sodass der Chat auf 100 % Breite maximiert wird.
+- **Klare Stil-Auswahl (`StylePickerView`):** Jeder der 5 Antwort-Stile zeigt verständlich, was er macht, plus ein konkretes Beispiel.
+- **Ruhige Herkunfts-Unterschrift:** Dezentes `Lokal` bzw. `Lokal · Web` rechts in der Aktionszeile jeder Antwort – keine Status-Bubbles.

@@ -86,7 +86,7 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
   - `App/FoundationAIApp.swift` – App-Einstieg.
   - `App/Design/` – `Theme.swift`, `Components.swift`, `MarkdownTextView.swift`, `ChartCardView.swift`.
   - `App/Services/` – `FoundationAIService.swift`, `ChatStore.swift`, `VoiceService.swift`, `MediaAttachmentService.swift`, `WebSearchService.swift`, `NetworkMonitor.swift`, `LocationService.swift`, `PythonRunnerService.swift`.
-  - `App/Views/` – `RootView.swift`, `SidebarView.swift`, `ChatView.swift`, `ProjectEditorView.swift`, `ChatReferencePickerView.swift`, `ImagePreviewSheet.swift`, `CameraPickerView.swift`, `PythonScratchpadView.swift`, `SettingsView.swift`.
+  - `App/Views/` – `RootView.swift`, `SidebarView.swift`, `ChatView.swift`, `ProjectEditorView.swift`, `ChatReferencePickerView.swift`, `ImagePreviewSheet.swift`, `CameraPickerView.swift`, `PythonScratchpadView.swift`, `StylePickerView.swift`, `SettingsView.swift`.
   - `Config/` – `Signing.xcconfig`, `Local.xcconfig.example`.
   - `Checks/main.swift` – Schnelltest für `Shared/ChatCore.swift`.
   - `Doku/` – Zusatz-Anleitungen (`ZWEITER-MAC.md`).

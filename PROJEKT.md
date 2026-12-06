@@ -11,6 +11,10 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 16:45 (Konrad, mit Gemini/Antigravity):** **Version 2.5 – Reines Schwarz im Dark Mode, Akzent-Nuancen, schwebende einklappbare Liquid-Glass-Seitenleiste & Stil-Erklärungen:**
+  - **Reines OLED-Schwarz & wählbare Nuancen (`Theme.swift`, `FoundationAIApp.swift`, `SettingsView.swift`):** Dark-Mode-Hintergrund immer `#000000` ohne Farbstich, leicht abgesetzte neutrale Seitenleiste (`#121214`). 6 wählbare Akzent-Nuancen (*Graphit* als neutraler Standard, *Salbei*, *Bernstein*, *Koralle*, *Ozean*, *Lavendel*).
+  - **Einheitliche schwebende Liquid-Glass-Seitenleiste (`RootView.swift`, `SidebarView.swift`):** Auf zugeklapptem **und** aufgeklapptem iPhone Duo schwebendes abgerundetes Glass-Panel eine Ebene vor dem Hintergrund, oben/links/unten bündig ohne Leerraum am Boden, jederzeit per Slide-Animation einblendbar und auch aufgeklappt komplett einklappbar, um den Chat auf 100 % zu maximieren.
+  - **Stil-Übersicht (`StylePickerView.swift`, `Shared/ChatCore.swift`):** Jeder der 5 Antwort-Stile hat jetzt eine verständliche Beschreibung und ein konkretes Beispiel – direkt im Chat-Menü und in den Einstellungen.
 - **2026-12-06 16:40 (Konrad, mit Gemini/Antigravity):** **Version 2.4 – Echtes Python + Native Diagramme im Chat, deutsche Stimmen-Auswahl (Anna Premium / Siri) & dezente „Lokal“-Unterschrift:**
   - **Echtes Python direkt im Chat (`PythonRunnerService.swift`, `MarkdownTextView.swift`, `PythonScratchpadView.swift`):** Pyodide (CPython 3 + `numpy` + `matplotlib` + `Pillow` in WebAssembly via `WKWebView` + lokalem Offline-Cache `pylocal://cdn/`). Jeder ```python Codeblock hat **„▶ Ausführen“**, Inline-**Bearbeiten**, Text- & hochauflösende Grafik-Ausgabe (`plt.show()` → PNG mit **„In Fotos sichern“**) sowie **„Fehler von KI korrigieren lassen“**. Zusätzlich eigenständiger **Python-Playground** im `+`-Menü + 1-Klick-Offline-Vorladen in den Einstellungen.
   - **Sofort-Diagramme (`ChartSpec`, `ChartCardView.swift`, `CreateChartTool`):** Apples lokales Modell kann über `createChart` sofort native SwiftUI-Charts (Balken, Linie, Fläche, Kreis) direkt im Chat rendern – 100 % offline inkl. „In Fotos sichern“.
@@ -48,6 +52,11 @@
 
 ## Verlauf
 
+- **2.5 – 2026-12-06 16:46 (Konrad, mit Gemini/Antigravity)** Reines Schwarz, wählbare Akzent-Nuancen, schwebende einklappbare Glass-Seitenleiste & Stil-Übersicht:
+  - **Pure Black Dark Mode & Akzent-Nuancen (`Theme.swift`, `Components.swift`, `SettingsView.swift`, `FoundationAIApp.swift`):** Hintergrund im Dunkelmodus reines `#000000` ohne Blaustich; neutrales **Graphit** als Standard + 5 weitere wählbare Nuancen (*Salbei, Bernstein, Koralle, Ozean, Lavendel*) in den Einstellungen.
+  - **Schwebende, animierte & einklappbare Liquid-Glass-Seitenleiste (`RootView.swift`, `SidebarView.swift`):** Gleiche schwebende abgerundete Glass-Leiste auf zugeklapptem und aufgeklapptem iPhone Duo (oben, links und unten bündig ohne unteren Leerraum), echte Slide-Animation beim Öffnen/Schließen, im aufgeklappten Zustand komplett einklappbar für 100 % Chat-Breite.
+  - **Antwort-Stile klar erklärt (`StylePickerView.swift`, `Shared/ChatCore.swift`):** Erklärungen & Beispiele für alle 5 Stile im Chat-Menü und in den Einstellungen.
+  - **Geprüft:** Schnelltest **60/60 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) mit 0 Fehlern und 0 Warnungen.
 - **2.4 – 2026-12-06 16:41 (Konrad, mit Gemini/Antigravity)** Python-Ausführung + Native Diagramme, Stimmen-Auswahl & „Lokal“-Unterschrift:
   - **Python-Engine (`PythonRunnerService.swift`, `MarkdownTextView.swift`, `PythonScratchpadView.swift`):** Echtes Python 3 (`numpy`, `matplotlib`, `Pillow` via Pyodide/WebAssembly + `WKURLSchemeHandler`-Offline-Cache) direkt auf jedem ```python Block mit **„▶ Ausführen“**, Inline-Bearbeiten, `stdout`/`stderr`, automatischem `plt.show()`-PNG-Export + „In Fotos sichern“, „Fehler von KI korrigieren lassen“, eigenem **Python-Playground** im `+`-Menü und Offline-Vorladen in den Einstellungen.
   - **Native Offline-Diagramme (`Shared/ChatCore.swift` `ChartSpec`/`ChartSpecParser`, `ChartCardView.swift`, `CreateChartTool`):** Sofortige SwiftUI-Charts (Balken, Linie, Fläche, Kreis) mit Summe/Schnitt & „In Fotos sichern“.

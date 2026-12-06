@@ -1,40 +1,22 @@
 import SwiftUI
 import UIKit
 
-/// Ruhiger, lebendiger Hintergrund mit feiner Tiefe, auf dem Apples Liquid Glass natürlich schimmert
-/// (auch vollflächig hinter dem iPhone-Duo-Seitenstreifen).
+/// Ruhiger Hintergrund: im Dark Mode reines OLED-Schwarz (#000000) ohne Farbstich,
+/// im Hellmodus neutrales klares Papier (vollflächig auch hinter dem iPhone-Duo-Seitenstreifen).
 struct AppGround: View {
     @Environment(\.theme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [theme.groundTop, theme.groundBottom],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            // Sehr dezentes, ruhiges Umgebungslicht für echte Liquid-Glass-Tiefe
-            RadialGradient(
-                colors: [
-                    theme.accent.opacity(colorScheme == .dark ? 0.11 : 0.065),
-                    Color.clear
-                ],
-                center: .topTrailing,
-                startRadius: 20,
-                endRadius: 420
-            )
-
-            RadialGradient(
-                colors: [
-                    theme.ok.opacity(colorScheme == .dark ? 0.06 : 0.045),
-                    Color.clear
-                ],
-                center: .bottomLeading,
-                startRadius: 10,
-                endRadius: 360
-            )
+        Group {
+            if theme.isDark {
+                Color.black
+            } else {
+                LinearGradient(
+                    colors: [theme.groundTop, theme.groundBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
         }
         .ignoresSafeArea()
     }

@@ -163,7 +163,7 @@ private struct CodeBlockCard: View {
                             Text(isRunning ? "Läuft…" : "Ausführen")
                                 .font(.caption.weight(.semibold))
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.accentButtonForeground)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 6)
                         .background(theme.accent, in: Capsule())
@@ -362,7 +362,7 @@ struct PythonOutputPanel: View {
                     Button(action: onFixWithAI) {
                         Label("Fehler von KI korrigieren lassen", systemImage: "wand.and.stars")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(theme.accentButtonForeground)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
                             .background(theme.accent, in: Capsule())

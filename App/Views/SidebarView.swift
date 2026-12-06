@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Luftige, ruhige Apple-native Seitenleiste (großzügige Treffflächen, Liquid Glass, ohne KI-Ballast).
+/// Luftige, schwebende Liquid-Glass-Seitenleiste (oben, links und unten bündig, einklappbar).
 struct SidebarView: View {
     @Environment(\.theme) private var theme
     @Bindable var store: ChatStore
 
-    let isFloatingDrawer: Bool
+    let topSafeInset: CGFloat
+    let bottomSafeInset: CGFloat
+    let showCollapseButton: Bool
+    let onCollapse: () -> Void
     let onSelectConversation: (UUID) -> Void
     let onCreateNewChat: (UUID?) -> Void
     let onCreateProject: () -> Void
@@ -34,9 +37,9 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Großzügiger Kopf
+            // Großzügiger Kopf mit bündigem Safe-Area-Abstand oben
             VStack(spacing: 14) {
-                HStack(alignment: .center) {
+                HStack(alignment: .center, spacing: 8) {
                     Text(activeProjectFilter?.name ?? "Chats")
                         .font(.title2.weight(.bold))
                         .foregroundStyle(theme.text)
@@ -51,11 +54,23 @@ struct SidebarView: View {
                         Image(systemName: "square.and.pencil")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(theme.text)
-                            .frame(width: 42, height: 42)
+                            .frame(width: 40, height: 40)
                             .glassEffect(.regular.interactive(), in: .circle)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Neuer Chat")
+
+                    if showCollapseButton {
+                        Button(action: onCollapse) {
+                            Image(systemName: "sidebar.left")
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(theme.secondaryText)
+                                .frame(width: 40, height: 40)
+                                .glassEffect(.regular.interactive(), in: .circle)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Seitenleiste einklappen")
+                    }
                 }
 
                 // Großzügiges Suchfeld
@@ -81,10 +96,10 @@ struct SidebarView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 44)
-                .background(theme.secondarySurface.opacity(isFloatingDrawer ? 0.65 : 0.9), in: Capsule())
+                .background(theme.secondarySurface.opacity(0.72), in: Capsule())
             }
             .padding(.horizontal, 18)
-            .padding(.top, 20)
+            .padding(.top, max(16, topSafeInset))
             .padding(.bottom, 14)
 
             // Inhalt: Projekte & gruppierte Chats
@@ -122,27 +137,26 @@ struct SidebarView: View {
                 .padding(.vertical, 6)
             }
 
-            // Ruhige, großzügige Fußzeile (nur Einstellungen, kein Status-Ballast)
+            // Bündige, großzügige Fußzeile (Einstellungen)
             Button(action: onOpenSettings) {
                 HStack(spacing: 12) {
                     Image(systemName: "gearshape")
                         .font(.body.weight(.medium))
                         .foregroundStyle(theme.secondaryText)
-                        .frame(width: 34, height: 34)
-                        .background(theme.secondarySurface.opacity(0.65), in: Circle())
+                        .frame(width: 36, height: 36)
+                        .background(theme.secondarySurface.opacity(0.75), in: Circle())
                     Text("Einstellungen")
                         .font(.body.weight(.medium))
                         .foregroundStyle(theme.text)
                     Spacer()
                 }
                 .padding(.horizontal, 16)
-                .frame(height: 56)
+                .frame(height: 54)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.bottom, 6)
+            .padding(.bottom, max(10, bottomSafeInset * 0.65))
         }
-        .background(isFloatingDrawer ? Color.clear : theme.groundTop)
         .alert("Chat umbenennen", isPresented: Binding(
             get: { renamingConversation != nil },
             set: { if !$0 { renamingConversation = nil } }
@@ -158,7 +172,7 @@ struct SidebarView: View {
         }
     }
 
-    // MARK: - Projekte (luftig, großzügig, ohne dünne Kasten-Optik)
+    // MARK: - Projekte
 
     private var projectsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -186,7 +200,7 @@ struct SidebarView: View {
                             .font(.body)
                             .foregroundStyle(theme.accent)
                             .frame(width: 36, height: 36)
-                            .background(theme.accentSoft.opacity(0.8), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .background(theme.accentSoft.opacity(0.85), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         Text("Neues Projekt")
                             .font(.body.weight(.medium))
                             .foregroundStyle(theme.text)
@@ -285,7 +299,7 @@ struct SidebarView: View {
                 HStack(spacing: 12) {
                     Image(systemName: project.symbol)
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.accentButtonForeground)
                         .frame(width: 38, height: 38)
                         .background(
                             theme.projectColor(for: project.accentTag),
@@ -326,7 +340,7 @@ struct SidebarView: View {
         }
     }
 
-    // MARK: - Chat-Zeile (großzügig, klar, 50 pt Höhe)
+    // MARK: - Chat-Zeile
 
     private func conversationRow(_ convo: ChatConversation) -> some View {
         let isSelected = convo.id == store.activeConversationID
@@ -362,7 +376,7 @@ struct SidebarView: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
             .background(
-                isSelected ? theme.accent.opacity(0.14) : Color.clear,
+                isSelected ? theme.secondarySurface.opacity(0.95) : Color.clear,
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .contentShape(Rectangle())
