@@ -453,6 +453,29 @@ check(cleanReply == "Normale Antwort [mit Klammer] mitten im Text.", "Normale ec
 let footerStamp = TemporalContextFormatter.messageFooterStamp(for: refDate, calendar: testCal)
 check(footerStamp == "06.12., 16:46", "Fußzeilen-Zeitstempel zeigt kompakt Tag.Monat., Uhrzeit ohne Jahr: \(footerStamp)")
 
+// 18. Qualitäts-Filter für sachliche Welcome-Vorschläge (v2.17)
+check(
+    WelcomeExperienceComposer.isSensibleSuggestion(
+        title: "Stromkosten pro Jahr schätzen",
+        prompt: "Hilf mir kurz auszurechnen, was mein aktueller Stromverbrauch ungefähr im Jahr kostet."
+    ),
+    "Konkreter, bodenständiger Vorschlag wird akzeptiert"
+)
+check(
+    !WelcomeExperienceComposer.isSensibleSuggestion(
+        title: "Planung für die stille Stunde",
+        prompt: "Erstelle einen kleinen Flussplan für dein nächstes Projekt wie ein Fluss, der sich selbst kennt."
+    ),
+    "Poetischer 3B-Kalenderspruch wird zuverlässig abgelehnt"
+)
+check(
+    !WelcomeExperienceComposer.isSensibleSuggestion(
+        title: "Sonntags-Check im Schatten",
+        prompt: "Finde deine innere Ruhe im Schatten dieses Sonntags."
+    ),
+    "Metaphorischer Vorschlag wird abgelehnt"
+)
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

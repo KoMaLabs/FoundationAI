@@ -11,6 +11,13 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 17:57 (Konrad, mit Gemini/Antigravity):** **Version 2.17 – Bodenständige, konkrete Welcome-Vorschläge ohne KI-Poesie-Drift:**
+  - **Ursache:** Bei `temperature: 0.85` und dem Wunsch „originell/spielerisch“ driftete Apples 3B-Modell in absurde Kalenderspruch-Poesie (*„Sonntags-Check im Schatten“*, *„wie ein Fluss, der sich selbst kennt“*) und überschrieb dabei die gute Überschrift sowie das nützliche *„Zu [Thema] weiterdenken“*.
+  - **Hybrid-Lösung (`Shared/ChatCore.swift`, `FoundationAIService.swift`, `ChatStore.swift`):**
+    - Überschrift & Unterzeile kommen jetzt zuverlässig aus einem großen, sprachlich sauberen Pool (tageszeit-, wochentags- und projektabhängig – kein holpriges *„Nachmittag-Tipp für dich“* mehr).
+    - **Slot 1** bleibt stabil beim nützlichen *„Zu [letztem Chat] weiterdenken“* (verschwindet nicht mehr einfach nach 1 s!).
+    - **Slot 2** holt bei niedriger Temperatur (`0.30`, Few-Shot-Alltagsbeispiele, strenge Anti-Poesie-Regel + `WelcomeExperienceComposer.isSensibleSuggestion`-Filter) **1 konkreten, sachlichen KI-Folgevorschlag** in Ich-Form passend zum letzten Thema oder Projekt.
+    - **Slot 3** (und *„Neue Impulse“*) rotiert sauber durch einen kuratierten Pool konkreter Alltags-Ideen (Grafik plotten, Text glätten, Pro/Contra, Python-Rechnung, 4-Sätze-Erklärung, schnelles Rezept, Wochenplan, PDF-Zusammenfassung).
 - **2026-12-06 17:53 (Konrad, mit Gemini/Antigravity):** **Version 2.16 – Moderne randlose Markdown-Tabelle ohne Freiplatz & Python-Best-Practice + AST-Selbstheilung (nach Konrads Screenshots):**
   - **Markdown-Tabelle (`MarkdownTableCard` in `MarkdownTextView.swift`):** Umgestellt auf `ViewThatFits(in: .horizontal)` – normale Tabellen füllen jetzt die volle Kartenbreite ohne leeren Freiplatz rechts, sehr breite Tabellen scrollen weiterhin sauber horizontal. Durchgehende ruhige Kopfzeile auf `GridRow` (keine einzelnen abgerundeten Kästchen mehr) und feine horizontale Haarlinien ohne vertikale Gitterstriche.
   - **Python-Zuverlässigkeit (`Shared/ChatCore.swift`, `ChatView.swift`, `PythonRunnerService.swift`):** System-Prompt und Korrektur-Prompt weisen jetzt ausdrücklich auf einfache, flache Listen (`daten = [...]`, `werte = [...]`, chronologisch sortiert) statt `split("=")` in Schleifen hin. Zusätzlich heilt ein sicherer Python-`ast`-Transformer (`_fai_sanitize_user_code`) typische 3B-Fehler wie `for datum, wert in daten: datum, wert = datum.split("=")` automatisch direkt beim Ausführen.
@@ -96,6 +103,9 @@
 
 ## Verlauf
 
+- **2.17 – 2026-12-06 17:57 (Konrad, mit Gemini/Antigravity)** Bodenständige, konkrete Welcome-Vorschläge ohne KI-Poesie-Drift:
+  - **Sachlicher Hybrid-Startbildschirm (`Shared/ChatCore.swift`, `FoundationAIService.swift`, `ChatStore.swift`):** Sprachlich saubere tageszeit-/projektbezogene Überschriften, stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, 1 konkreter sachlicher On-Device-KI-Folgevorschlag auf Slot 2 (`temperature: 0.30` + Few-Shot-Beispiele + `isSensibleSuggestion`-Qualitätsfilter gegen Poesie-Drift) sowie rotierender Pool praktischer Alltags-Ideen.
+  - **Geprüft:** Schnelltest **110/110 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) mit 0 Fehlern und 0 Warnungen.
 - **2.16 – 2026-12-06 17:53 (Konrad, mit Gemini/Antigravity)** Moderne randlose Markdown-Tabelle ohne Freiplatz & Python-AST-Selbstheilung gegen Unpack-Fehler:
   - **Markdown-Tabelle (`MarkdownTextView.swift`):** `ViewThatFits(in: .horizontal)` füllt schmale/normale Tabellen nahtlos auf volle Breite (kein toter Freiplatz rechts) und scrollt nur bei sehr breiten Tabellen; durchgehende Kopfzeile ohne Zellen-Kästchen und ohne vertikale Gitterlinien.
   - **Python-Zuverlässigkeit (`Shared/ChatCore.swift`, `ChatView.swift`, `PythonRunnerService.swift`):** Klare Prompt-Regel für einfache flache Listen (`daten = [...]`, `werte = [...]`) + sicherer Python-`ast`-Self-Heal (`_fai_sanitize_user_code`) für `for a, b in strings: a, b = a.split(...)`.

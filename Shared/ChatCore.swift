@@ -1784,7 +1784,33 @@ public enum WelcomeExperienceComposer {
         return allowedSymbols.contains(cleaned) ? cleaned : fallback
     }
 
-    /// Erzeugt sofort (< 1 ms) eine markante, tageszeit-, projekt- und verlaufsabhängige Begrüßung samt 3 klugen Vorschlägen.
+    private static let poeticRejectCues: [String] = [
+        "wie ein fluss", "flussplan", "im schatten", "stille stunde", "trägheit", "traegheit",
+        "seele", "inneren frieden", "reise zu dir", "lebensweisheit", "sonnenschein gegen",
+        "ohne regeln", "selbst kennt", "zauber", "magie", "universum", "herzschlag"
+    ]
+
+    /// Prüft, ob ein KI-generierter Vorschlag wirklich konkret, bodenständig und alltagstauglich ist
+    /// (filtert poetische Metaphern und unklare Kalendersprüche zuverlässig heraus).
+    public static func isSensibleSuggestion(title: String, prompt: String) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (6...38).contains(t.count), (16...180).contains(p.count) else {
+            return false
+        }
+        let combined = (t + " " + p).lowercased()
+        if poeticRejectCues.contains(where: combined.contains) {
+            return false
+        }
+        // Prompt sollte eine klare Aufgabe oder Frage sein (keine kryptische 2.-Person-Lebensberatung).
+        if combined.contains("dein nächstes projekt") || combined.contains("für dein leben") {
+            return false
+        }
+        return true
+    }
+
+    /// Erzeugt sofort (< 1 ms) eine markante, tageszeit-, projekt- und verlaufsabhängige Begrüßung samt 3 konkreten,
+    /// alltagstauglichen Vorschlägen – ohne Kalendersprüche oder Poesie.
     public static func makeImmediateWelcome(
         now: Date = Date(),
         calendar: Calendar = .current,
@@ -1802,95 +1828,102 @@ public enum WelcomeExperienceComposer {
 
         let pick = abs(seed)
 
-        // 1. Projekt-Modus: persönlicher & klar am Projekt ausgerichtet
+        // 1. Projekt-Modus: klar & konkret am Projekt ausgerichtet
         if let project {
             let projectHeadlines = [
-                "Weiter an „\(project.name)“.",
+                "Weiter an \(project.name).",
                 "Nächster Schritt für \(project.name).",
-                "Frischer Blick auf \(project.name)."
+                "Woran arbeiten wir heute?"
             ]
             let headline = projectHeadlines[pick % projectHeadlines.count]
             let subline = project.hasInstructions
                 ? "Projekt-Anweisungen sind aktiv"
-                : "Alles in diesem Chat gehört zu deinem Projekt"
+                : "Alle Chats hier gehören zu „\(project.name)“"
 
-            var suggestions: [WelcomeSuggestion] = [
-                WelcomeSuggestion(
-                    id: "proj-next",
-                    title: "Nächste Schritte planen",
-                    prompt: "Hilf mir, die 3 wichtigsten nächsten Schritte für mein Projekt „\(project.name)“ klar zu priorisieren.",
-                    symbol: "checklist"
-                ),
-                WelcomeSuggestion(
-                    id: "proj-review",
-                    title: "Kritischer Blick auf den Stand",
-                    prompt: "Welche offenen Fragen oder Risiken sollten wir bei „\(project.name)“ als Nächstes klären?",
-                    symbol: "lightbulb"
-                )
-            ]
+            var suggestions: [WelcomeSuggestion] = []
             if let latest = cleanRecent.first {
                 suggestions.append(
                     WelcomeSuggestion(
                         id: "proj-recent",
-                        title: "An „\(latest)“ anknüpfen",
-                        prompt: "Knüpfe an unseren letzten Chat „\(latest)“ an und schlage mir konkrete nächste Schritte vor.",
+                        title: "Zu „\(latest)“ weiterdenken",
+                        prompt: "Knüpfe an unseren Chat „\(latest)“ an und hilf mir beim nächsten konkreten Schritt.",
                         symbol: "bubble.left.and.text.bubble.right"
                     )
                 )
-            } else {
-                suggestions.append(
-                    WelcomeSuggestion(
-                        id: "proj-ideas",
-                        title: "Frische Ideen sammeln",
-                        prompt: "Gib mir 5 frische, praxistaugliche Ideen, wie ich „\(project.name)“ heute sinnvoll voranbringe.",
-                        symbol: "wand.and.stars"
-                    )
-                )
             }
-            return WelcomeContent(headline: headline, subline: subline, suggestions: suggestions, isAIGenerated: false)
+            suggestions.append(
+                WelcomeSuggestion(
+                    id: "proj-next",
+                    title: "Nächste 3 Schritte festlegen",
+                    prompt: "Hilf mir, die 3 wichtigsten nächsten Schritte für mein Projekt „\(project.name)“ klar zu priorisieren.",
+                    symbol: "checklist"
+                )
+            )
+            suggestions.append(
+                WelcomeSuggestion(
+                    id: "proj-risks",
+                    title: "Offene Fragen klären",
+                    prompt: "Welche offenen Punkte oder Risiken sollten wir bei „\(project.name)“ als Nächstes prüfen?",
+                    symbol: "lightbulb"
+                )
+            )
+            suggestions.append(
+                WelcomeSuggestion(
+                    id: "proj-summary",
+                    title: "Kurz-Briefing zusammenfassen",
+                    prompt: "Fasse mir den aktuellen Stand und die wichtigsten Regeln für „\(project.name)“ kompakt in 5 Stichpunkten zusammen.",
+                    symbol: "doc.text"
+                )
+            )
+            return WelcomeContent(
+                headline: headline,
+                subline: subline,
+                suggestions: Array(suggestions.prefix(3)),
+                isAIGenerated: false
+            )
         }
 
-        // 2. Freier Chat: markante, abwechslungsreiche Tageszeit- & Wochenend-Sprüche
+        // 2. Freier Chat: markante, moderne & sprachlich einwandfreie deutsche Headlines
         let headlines: [String]
         let defaultSubline: String
         switch dayPart {
         case .morning:
             headlines = isWeekend
-                ? ["Guten Morgen. Ruhiger Start?", "Wochenend-Morgen. Was liegt an?", "Kaffee bereit – leg los."]
-                : ["Guten Morgen. Was steht an?", "Neuer Tag, klarer Kopf.", "Womit starten wir heute?"]
-            defaultSubline = isWeekend ? "Entspannt denken – 100 % lokal" : "Dein lokaler Start in den Tag"
+                ? ["Guten Morgen.", "Entspannter Start?", "Was steht heute an?"]
+                : ["Guten Morgen.", "Womit starten wir?", "Klarer Kopf, leg los."]
+            defaultSubline = isWeekend ? "Ruhig ins Wochenende · 100 % lokal" : "Direkt & privat auf deinem Gerät"
         case .midday:
             headlines = [
-                "Halbzeit. Woran arbeitest du?",
                 "Kurz was klären?",
-                "Bereit für den nächsten Gedanken."
+                "Woran arbeitest du?",
+                "Womit machen wir weiter?"
             ]
-            defaultSubline = "Direkt auf deinem Gerät"
+            defaultSubline = "Sofort bereit auf deinem Gerät"
         case .afternoon:
             headlines = isWeekend
-                ? ["Schöner Nachmittag. Eine Idee?", "Wochenend-Projekt im Kopf?", "Woran tüftelst du gerade?"]
-                : ["Woran tüftelst du gerade?", "Nachmittags-Schub gefällig?", "Sag einfach, was ansteht."]
-            defaultSubline = "Privat & sofort startklar"
+                ? ["Schönen Nachmittag.", "Woran tüftelst du?", "Eine Idee im Kopf?"]
+                : ["Woran tüftelst du gerade?", "Was steht an?", "Leg einfach los."]
+            defaultSubline = "Privat & 100 % lokal"
         case .evening:
             headlines = [
-                "Guten Abend. Was beschäftigt dich?",
-                "Feierabend – Zeit für gute Ideen.",
-                "Noch ein Gedanke zum Abend?"
+                "Guten Abend.",
+                "Noch ein Gedanke?",
+                "Was beschäftigt dich heute?"
             ]
-            defaultSubline = "Ruhig, direkt und lokal"
+            defaultSubline = "Ruhig & lokal auf deinem Gerät"
         case .lateNight:
             headlines = [
-                "Noch wach? Leg einfach los.",
-                "Späte Gedanken, klar sortiert.",
-                "Nachtschicht – was geht dir durch den Kopf?"
+                "Noch wach?",
+                "Späte Gedanken sortieren?",
+                "Nachtschicht – leg los."
             ]
-            defaultSubline = "Leise & 100 % auf deinem Gerät"
+            defaultSubline = "Leise & 100 % lokal"
         }
 
         let headline = headlines[pick % headlines.count]
         var suggestions: [WelcomeSuggestion] = []
 
-        // Wenn es bereits kürzliche Chats gibt, 1 smarten Weiterdenken-Vorschlag einbauen!
+        // Slot 1: Stabiler, extrem nützlicher Weiterdenken-Vorschlag zum jüngsten Chat-Thema!
         if let latest = cleanRecent.first {
             suggestions.append(
                 WelcomeSuggestion(
@@ -1902,57 +1935,67 @@ public enum WelcomeExperienceComposer {
             )
         }
 
-        // Tageszeit-passender kreativer Impuls
-        let contextualIdea: WelcomeSuggestion
-        switch dayPart {
-        case .morning:
-            contextualIdea = WelcomeSuggestion(
-                id: "day-morning",
-                title: "Tag in 3 Prioritäten ordnen",
-                prompt: "Hilf mir, meinen heutigen Tag in 3 klare Prioritäten zu strukturieren – frag mich zuerst kurz, was heute ansteht.",
-                symbol: "sun.max"
-            )
-        case .midday:
-            contextualIdea = WelcomeSuggestion(
-                id: "day-midday",
-                title: "Zahlen schnell als Grafik plotten",
-                prompt: "Ich möchte dir gleich ein paar Messwerte nennen – mach daraus direkt eine übersichtliche Grafik mit Verlauf.",
+        // Kuratierter Pool aus wirklich konkreten, nützlichen, abwechslungsreichen Alltags-Vorschlägen
+        let practicalPool: [WelcomeSuggestion] = [
+            WelcomeSuggestion(
+                id: "prac-chart",
+                title: "Werte als Grafik darstellen",
+                prompt: "Ich nenne dir gleich ein paar Zahlen mit Datum – mach daraus eine saubere Verlaufs-Grafik.",
                 symbol: "chart.line.uptrend.xyaxis"
-            )
-        case .afternoon:
-            contextualIdea = WelcomeSuggestion(
-                id: "day-afternoon",
-                title: "Daten auswerten oder rechnen",
-                prompt: "Schreib mir ein kurzes Python-Skript oder erstelle eine Grafik, um meine Daten sauber auszuwerten – frag mich kurz, welche Werte ich habe.",
-                symbol: "chart.line.uptrend.xyaxis"
-            )
-        case .evening:
-            contextualIdea = WelcomeSuggestion(
-                id: "day-evening",
-                title: "Schnelle Idee fürs Abendessen",
-                prompt: "Schlag mir 3 unkomplizierte, frische Abendessen-Ideen unter 25 Minuten vor.",
+            ),
+            WelcomeSuggestion(
+                id: "prac-email",
+                title: "Nachricht kurz glätten",
+                prompt: "Ich schicke dir gleich eine kurze Nachricht – mach sie klarer, freundlicher und auf den Punkt.",
+                symbol: "pencil.and.outline"
+            ),
+            WelcomeSuggestion(
+                id: "prac-decision",
+                title: "Pro & Contra abwägen",
+                prompt: "Hilf mir bei einer Entscheidung: Frag mich kurz nach den Optionen und erstelle eine knappe Pro- und Contra-Tabelle.",
+                symbol: "checklist"
+            ),
+            WelcomeSuggestion(
+                id: "prac-python",
+                title: "Mit Python etwas ausrechnen",
+                prompt: "Schreib mir ein kurzes, ausführbares Python-Skript für eine Berechnung – frag mich kurz, was ich ausrechnen möchte.",
+                symbol: "terminal"
+            ),
+            WelcomeSuggestion(
+                id: "prac-explain",
+                title: "Thema in 4 Sätzen verstehen",
+                prompt: "Erkläre mir ein Thema einfach in maximal 4 Sätzen ohne Fachjargon – frag mich kurz, welches Thema.",
+                symbol: "lightbulb"
+            ),
+            WelcomeSuggestion(
+                id: "prac-dinner",
+                title: "Schnelles Rezept unter 20 Min.",
+                prompt: "Schlag mir 3 unkomplizierte, frische Gerichte vor, die in unter 20 Minuten fertig sind.",
                 symbol: "fork.knife"
+            ),
+            WelcomeSuggestion(
+                id: "prac-week",
+                title: "Woche klar strukturieren",
+                prompt: "Hilf mir, meine 3 wichtigsten Aufgaben für die nächsten Tage realistisch zu ordnen.",
+                symbol: "clock"
+            ),
+            WelcomeSuggestion(
+                id: "prac-summary",
+                title: "Text oder PDF zusammenfassen",
+                prompt: "Ich füge dir gleich einen Text oder ein Dokument ein – fasse mir die 5 wichtigsten Punkte knapp zusammen.",
+                symbol: "doc.text"
             )
-        case .lateNight:
-            contextualIdea = WelcomeSuggestion(
-                id: "day-night",
-                title: "Gedanken kurz sortieren",
-                prompt: "Ich möchte kurz ein paar Gedanken aus dem Kopf bekommen – fasse mir danach alles ruhig in 3 klaren Punkten zusammen.",
-                symbol: "moon.stars"
-            )
-        }
-        suggestions.append(contextualIdea)
+        ]
 
-        // Auffüllen auf exakt 3 Vorschläge aus dem gewählten Antwortstil
-        for starter in preset.starters where suggestions.count < 3 {
-            suggestions.append(
-                WelcomeSuggestion(
-                    id: starter.id,
-                    title: starter.title,
-                    prompt: starter.prompt,
-                    symbol: sanitizeSymbol(starter.symbol)
-                )
-            )
+        // Rotiert bei jedem neuen Chat / „Neue Impulse“ sauber durch den Pool
+        let rotatedPool = (0..<practicalPool.count).map { idx in
+            practicalPool[(idx + pick * 2) % practicalPool.count]
+        }
+
+        for item in rotatedPool where suggestions.count < 3 {
+            if !suggestions.contains(where: { $0.id == item.id }) {
+                suggestions.append(item)
+            }
         }
 
         return WelcomeContent(

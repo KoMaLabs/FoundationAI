@@ -2,12 +2,12 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.16 – Randlose Markdown-Tabellen ohne Freiplatz & Python-AST-Selbstheilung)
+## Übergabe (Stand 2026-12-06, Version 2.17 – Sachliche, konkrete Welcome-Vorschläge, randlose Tabellen & Python-AST-Schutz)
 
 **Wo wir stehen:**
-- **Version 2.16** verleiht Markdown-Tabellen ein sauberes, modernes Apple-Layout ohne Kästchen-Kopfzeile und ohne leeren Freiplatz rechts (`ViewThatFits` füllt volle Breite oder scrollt bei sehr breiten Tabellen) und behebt typische Python-Unpack-Fehler (`for datum, wert in daten: datum, wert = datum.split("=")`) dauerhaft per Prompt-Regel und sicherer Python-`ast`-Selbstheilung.
-- **Versionen 2.8–2.15** brachten Python-`createChart`-Brücke, Timestamp-Leak-Schutz, dezente Zeit-Fußzeile (`06.12., 17:24`) + Lokal-Status in der Seitenleiste, flaches Hell-/Dunkel-/Tinted-App-Icon, Seitenleisten-Tastatur-Fix, 100 % verifiziertes DWD-Wetter + meteoblue/Windy-Ortslinks, konzentrische Seitenleiste, freie Akzentfarbe, neue Einstellungen, markante KI-Begrüßung & kurze KI-Chat-Titel.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.16) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.17** ersetzt die überdrehten KI-Fantasiesprüche auf dem Startbildschirm durch ein stabiles, bodenständiges Hybrid-Konzept: sprachlich saubere tageszeit-/projektabhängige Überschriften, dauerhaft stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, ein sachlicher lokaler KI-Folgevorschlag bei niedriger Temperatur (`0.30` + Anti-Poesie-Filter) auf Slot 2 und ein rotierender Pool echter Alltags-Ideen.
+- **Versionen 2.8–2.16** brachten randlose Markdown-Tabellen ohne Freiplatz, Python-AST-Selbstheilung & `createChart`-Brücke, Timestamp-Leak-Schutz, dezente Zeit-Fußzeile (`06.12., 17:24`) + Lokal-Status, flaches Hell-/Dunkel-/Tinted-App-Icon, Tastatur-Fix, DWD-Wetter + Orts-Links, konzentrische Seitenleiste, freie Akzentfarbe, neue Einstellungen & kurze KI-Chat-Titel.
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.17) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -16,7 +16,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.16 auf beiden Geräten testen (saubere randlose Wetter-Tabelle ohne Freiplatz rechts, Python-Plot-Ausführung inkl. AST-Selbstheilung & `createChart`-Brücke, kein `[Jetzt: …]` mehr in Antworten, dezente `06.12., 17:24`-Fußzeile + Lokal-Hinweis in der Seitenleiste) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.17 auf beiden Geräten testen (bodenständige Start-Vorschläge + stabiles „Zu [Thema] weiterdenken“, randlose Wetter-Tabelle ohne Freiplatz, Python-Plots inkl. AST-Selbstheilung & `createChart`-Brücke, saubere Antworten ohne `[Jetzt: …]` + dezente Zeit-Fußzeile) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -26,6 +26,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.17** Startbildschirm-Vorschläge sachlich & bodenständig umgebaut: sprachlich saubere Überschriften, stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, ein sachlicher On-Device-KI-Folgevorschlag (`temperature: 0.30` + Anti-Poesie-Filter) auf Slot 2 & rotierender Alltags-Pool (Konrad, 2026-12-06).
 - **2.16** Moderne randlose Markdown-Tabelle ohne Kästchen-Kopfzeile & ohne leeren Freiplatz rechts (`ViewThatFits` füllt volle Breite oder scrollt bei sehr breiten Tabellen) sowie Python-Best-Practice für flache Listen + sicherer Python-`ast`-Self-Heal gegen `ValueError: too many values to unpack` (Konrad, 2026-12-06).
 - **2.15** Eingebaute `createChart`-Brücke in `PythonRunnerService` (löst `NameError: createChart` dauerhaft per `matplotlib`), 3-fach geschützter Timestamp-Filter (kein `[Jetzt: …]` mehr im Chat), dezente Zeit-Fußzeile (`06.12., 17:24`) unter Antworten & ruhige Lokal-Bestätigung in der Seitenleiste (Konrad, 2026-12-06).
 - **2.14** Python-JS-Promise-Fehler (*„Nicht unterstützter Typ“*) in `PythonRunnerService` behoben, überlappende Python-Buttons in `SettingsView` sauber getrennt und doppeltes *„Anna (Premium) (Premium)“* in `VoiceService` entfernt (Konrad, 2026-12-06).

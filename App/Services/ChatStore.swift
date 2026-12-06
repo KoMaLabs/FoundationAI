@@ -221,17 +221,21 @@ final class ChatStore {
         let preset = activePreset
         let recentTitles = recentTopicTitles(forProjectID: project?.id)
 
-        welcomeContent = WelcomeExperienceComposer.makeImmediateWelcome(
+        let baseWelcome = WelcomeExperienceComposer.makeImmediateWelcome(
             now: now,
             project: project,
             preset: preset,
             recentChatTitles: recentTitles,
             seed: welcomeSeed
         )
+        welcomeContent = baseWelcome
 
+        // Nur wenn ein konkretes Projekt oder ein früherer Chat existiert, 1 sachlichen KI-Folgevorschlag
+        // für Slot 2 ergänzen – Headline & „Zu [Thema] weiterdenken“ bleiben immer stabil!
         guard activeConversation?.isEmpty ?? true,
               diagnostics.status == .ready,
-              !isGenerating else {
+              !isGenerating,
+              (project != nil || !recentTitles.isEmpty) else {
             isRefreshingWelcome = false
             return
         }
@@ -243,22 +247,30 @@ final class ChatStore {
 
         welcomeTask = Task { [weak self] in
             guard let self else { return }
-            let generated = await self.service.generateWelcomeExperience(
-                now: now,
+            let aiSuggestion = await self.service.generateContextualSuggestion(
                 project: project,
-                preset: preset,
                 recentChatTitles: recentTitles
             )
             guard !Task.isCancelled else { return }
             self.isRefreshingWelcome = false
-            guard let generated,
+            guard let aiSuggestion,
                   self.activeConversationID == expectedConversationID,
                   self.activeConversation?.isEmpty == true,
                   self.activeProject?.id == expectedProjectID,
                   self.activePreset.id == expectedPresetID else {
                 return
             }
-            self.welcomeContent = generated
+            var updatedSuggestions = baseWelcome.suggestions
+            if updatedSuggestions.count >= 2 {
+                // Slot 1 („Zu [Thema] weiterdenken“) bleibt unangetastet; Slot 2 bekommt den sachlichen KI-Impuls.
+                updatedSuggestions[1] = aiSuggestion
+            }
+            self.welcomeContent = WelcomeContent(
+                headline: baseWelcome.headline,
+                subline: baseWelcome.subline,
+                suggestions: updatedSuggestions,
+                isAIGenerated: true
+            )
         }
     }
 
