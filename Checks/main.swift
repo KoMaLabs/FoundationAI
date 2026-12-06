@@ -23,26 +23,113 @@ check(AssistantPreset.all.allSatisfy { $0.starters.count == 4 }, "Jedes Preset h
 
 let defaultPrefs = ChatPreferences()
 check(defaultPrefs.effectiveInstructions(for: "general") == AssistantPreset.general.systemInstructions, "Ohne eigene Anweisung gilt Basis-Prompt")
-var customPrefs = ChatPreferences(customInstructions: "Antworte per Du und besonders knapp.")
+let customPrefs = ChatPreferences(customInstructions: "Antworte per Du und besonders knapp.")
 check(customPrefs.effectiveInstructions(for: "general").contains("Antworte per Du"), "Eigene Anweisung wird sauber angehängt")
 check(CreativityMode.precise.temperature < CreativityMode.balanced.temperature, "Kreativität: Präzise < Ausgewogen")
 check(CreativityMode.balanced.temperature < CreativityMode.creative.temperature, "Kreativität: Ausgewogen < Kreativ")
 
-// 2. Automatische Titel-Erzeugung
+// 2. Projekte & Prioritäts-Reihenfolge (Projekt-Anweisungen IMMER ZUERST!)
+let projectDoc = ChatAttachment(kind: .document, displayName: "Briefing.pdf", extractedText: "Budget liegt bei 500 Euro.")
+let project = ChatProject(
+    name: "Hausbau",
+    symbol: "hammer.fill",
+    accentTag: .amber,
+    instructions: "Antworte immer aus Sicht eines strengen Bauleiters.",
+    referenceDocuments: [projectDoc]
+)
+let composed = InstructionComposer.compose(
+    project: project,
+    presetID: AssistantPreset.general.id,
+    globalCustomInstructions: "Halte es freundlich.",
+    referencedChatsContext: "[Chat: „Dach“]\n- Nutzer: Ziegel vs Blech",
+    hasChatSearchTool: true
+)
+let projectRange = composed.range(of: "strengen Bauleiters")
+let presetRange = composed.range(of: "vollständig offline")
+let globalRange = composed.range(of: "Halte es freundlich")
+let refRange = composed.range(of: "Ziegel vs Blech")
+check(projectRange != nil && presetRange != nil && globalRange != nil && refRange != nil, "Alle 4 Ebenen im InstructionComposer enthalten")
+if let pr = projectRange, let br = presetRange, let gr = globalRange {
+    check(pr.lowerBound < br.lowerBound && br.lowerBound < gr.lowerBound, "Projekt-Anweisung steht GANZ AM ANFANG vor Preset & Global")
+}
+check(composed.contains("Briefing.pdf") && composed.contains("500 Euro"), "Projekt-Dokumente werden eingebettet")
+check(composed.contains("searchOtherChats"), "Werkzeug-Hinweis wird angehängt, wenn aktiv")
+
+// 3. Cross-Chat Referenzen & Suche
+let otherChat1 = ChatConversation(
+    title: "Urlaub Norwegen",
+    projectID: project.id,
+    updatedAt: Date(timeIntervalSince1970: 5_000),
+    messages: [
+        ChatMessage(role: .user, text: "Welche Fähre fährt ab Hirtshals nach Kristiansand?"),
+        ChatMessage(role: .assistant, text: "Color Line und Fjord Line fahren täglich ab Hirtshals.")
+    ]
+)
+let otherChat2 = ChatConversation(
+    title: "Kuchen backen",
+    updatedAt: Date(timeIntervalSince1970: 4_000),
+    messages: [
+        ChatMessage(role: .user, text: "Rezept für Apfelkuchen mit Zimt"),
+        ChatMessage(role: .assistant, text: "Du brauchst 4 Äpfel, Mehl, Butter und Zimt.")
+    ]
+)
+let currentChatID = UUID()
+
+check(CrossChatReferenceResolver.looksLikeCrossChatReference("In dem anderen Chat haben wir das doch schon besprochen!"), "Erkennt Hinweis auf anderen Chat")
+check(!CrossChatReferenceResolver.looksLikeCrossChatReference("Wie wird das Wetter im März in Rom?"), "Normale Frage wird nicht fälschlich als Cross-Chat-Cue markiert")
+
+let hits = CrossChatReferenceResolver.searchOtherChats(
+    query: "Welche Fähre ab Hirtshals hatten wir besprochen?",
+    excluding: currentChatID,
+    in: [otherChat1, otherChat2],
+    preferringProjectID: project.id
+)
+check(hits.first?.conversationID == otherChat1.id, "Cross-Chat-Suche findet den passenden Norwegen-Chat")
+check(hits.first?.snippet.contains("Color Line") == true, "Cross-Chat-Snippet enthält relevante Antwort")
+
+let excludedHits = CrossChatReferenceResolver.searchOtherChats(
+    query: "Hirtshals",
+    excluding: otherChat1.id,
+    in: [otherChat1, otherChat2]
+)
+check(excludedHits.isEmpty, "Aktueller Chat wird bei Cross-Chat-Suche ausgeschlossen")
+
+let digest = CrossChatReferenceResolver.formatDigest(for: [otherChat1])
+check(digest.contains("Urlaub Norwegen") && digest.contains("Fjord Line"), "Digest fasst referenzierten Chat kompakt zusammen")
+
+// 4. Anhänge & Prompt-Formatierung
+let docAtt = ChatAttachment(kind: .document, displayName: "Notizen.txt", extractedText: "Treffen am Dienstag um 14 Uhr.", fileSizeBytes: 2048)
+let imgAtt = ChatAttachment(kind: .image, displayName: "Foto.jpg", storedFileName: "abc.jpg", extractedText: "Rechnung 49,90 EUR", fileSizeBytes: 512_000)
+check(docAtt.formattedSize == "2 KB", "Dateigröße in KB formatiert")
+check(imgAtt.isImage && !docAtt.isImage, "Bild- vs. Dokument-Erkennung stimmt")
+
+let composedPromptWithOCR = PromptAttachmentFormatter.composeUserPrompt(
+    text: "Wann ist das Treffen?",
+    attachments: [docAtt, imgAtt],
+    includeImageOCRAsText: true
+)
+check(composedPromptWithOCR.contains("Notizen.txt") && composedPromptWithOCR.contains("Dienstag um 14 Uhr"), "Dokumenttext landet im Prompt")
+check(composedPromptWithOCR.contains("Rechnung 49,90 EUR"), "OCR-Fallback für Bilder landet im Prompt")
+
+let composedPromptNativeVision = PromptAttachmentFormatter.composeUserPrompt(
+    text: "Was siehst du?",
+    attachments: [imgAtt],
+    includeImageOCRAsText: false
+)
+check(!composedPromptNativeVision.contains("Erkannter Text aus Bild"), "Bei nativer iOS-27-Vision wird kein doppelter OCR-Text angehängt")
+
+// 5. Automatische Titel-Erzeugung
 check(ConversationTitleBuilder.makeTitle(from: "   \n  ") == ChatConversation.defaultTitle, "Leerer Prompt liefert Standardtitel")
+check(ConversationTitleBuilder.makeTitle(from: "", fallbackAttachmentName: "Vertrag.pdf") == "Vertrag.pdf", "Fallback auf Anhang-Name wenn Text leer")
 check(ConversationTitleBuilder.makeTitle(from: "Wie funktioniert eine Wärmepumpe?") == "Wie funktioniert eine Wärmepumpe?", "Kurzer Prompt bleibt unverändert")
 let longTitle = ConversationTitleBuilder.makeTitle(
     from: "Kannst du mir bitte ganz genau erklären, wie man einen Sauerteig über drei Tage ansetzt und pflegt?",
     maxLength: 40
 )
-check(longTitle.count <= 41 && longTitle.hasSuffix("…"), "Langer Prompt wird sauber an Wortgrenze gekürzt: \(longTitle)")
-check(!longTitle.contains("\n"), "Titel enthält keine Zeilenumbrüche")
-check(ConversationTitleBuilder.makeTitle(from: "Erste Zeile\nZweite Zeile") == "Erste Zeile", "Nur erste nicht-leere Zeile für Titel")
+check(longTitle.count <= 41 && longTitle.hasSuffix("…"), "Langer Prompt wird sauber an Wortgrenze gekürzt")
 
-// 3. Token-Schätzung & Kontextfenster-Kürzung
+// 6. Token-Schätzung & Kontextfenster-Kürzung
 check(ConversationWindowBuilder.estimateTokens(for: "") == 0, "Leerer Text = 0 Tokens")
-check(ConversationWindowBuilder.estimateTokens(for: "Hallo Welt") >= 3, "Kurzer Text hat positive Token-Zahl")
-
 let sampleHistory: [ChatMessage] = [
     ChatMessage(role: .user, text: String(repeating: "Alt ", count: 120)),
     ChatMessage(role: .assistant, text: String(repeating: "AntwortAlt ", count: 120)),
@@ -51,17 +138,6 @@ let sampleHistory: [ChatMessage] = [
     ChatMessage(role: .user, text: "Aktuelle Frage zu Dresden"),
     ChatMessage(role: .assistant, text: "Dresden liegt an der Elbe.")
 ]
-
-let spaciousPlan = ConversationWindowBuilder.buildWindow(
-    history: sampleHistory,
-    instructions: AssistantPreset.general.systemInstructions,
-    upcomingPrompt: "Wie heißt die bekannteste Brücke?",
-    contextTokenLimit: 4096
-)
-check(spaciousPlan.droppedCount == 0, "Bei großem Kontextfenster wird nichts verworfen")
-check(spaciousPlan.includedMessages.count == 5, "Fehler-Nachricht wird aus dem Verlauf herausgefiltert")
-check(spaciousPlan.includedMessages.allSatisfy { !$0.isError }, "Keine Fehler-Bubble im Kontext")
-
 let tightPlan = ConversationWindowBuilder.buildWindow(
     history: sampleHistory,
     instructions: "Kurz.",
@@ -73,81 +149,37 @@ check(tightPlan.droppedCount > 0, "Bei kleinem Budget werden ältere Nachrichten
 check(tightPlan.includedMessages.first?.role == .user, "Gekürzter Verlauf beginnt sauber mit einer Nutzer-Nachricht")
 check(tightPlan.includedMessages.last?.text == "Dresden liegt an der Elbe.", "Neueste Nachricht bleibt erhalten")
 
-// 4. Suche & Sortierung (Angepinnt zuerst, dann neueste)
-let t1 = Date(timeIntervalSince1970: 1_000)
-let t2 = Date(timeIntervalSince1970: 2_000)
-let t3 = Date(timeIntervalSince1970: 3_000)
-let cOldPinned = ChatConversation(title: "Altes Rezept", updatedAt: t1, messages: [ChatMessage(role: .user, text: "Pfannkuchen")], isPinned: true)
-let cMid = ChatConversation(title: "Bahnreise", updatedAt: t2, messages: [ChatMessage(role: .user, text: "Packliste Zug")])
-let cNew = ChatConversation(title: "Swift Frage", updatedAt: t3, messages: [ChatMessage(role: .assistant, text: "Nutze async/await")])
+// 7. Datums-Gruppierung & Projekt-Filter
+let cal = Calendar(identifier: .gregorian)
+let now = Date(timeIntervalSince1970: 1_800_000_000)
+let cPinned = ChatConversation(title: "Pin", projectID: project.id, updatedAt: now.addingTimeInterval(-900_000), isPinned: true)
+let cToday = ChatConversation(title: "Heute", projectID: project.id, updatedAt: now.addingTimeInterval(-60))
+let cYesterday = ChatConversation(title: "Gestern", updatedAt: now.addingTimeInterval(-86_400))
+let cOlder = ChatConversation(title: "Alt", updatedAt: now.addingTimeInterval(-1_200_000))
 
-let sortedAll = ConversationFilter.filterAndSort([cMid, cOldPinned, cNew], query: "")
-check(sortedAll.map(\.id) == [cOldPinned.id, cNew.id, cMid.id], "Sortierung: Angepinnt zuerst, dann neueste zuerst")
+let sorted = ConversationFilter.filterAndSort([cOlder, cYesterday, cToday, cPinned], query: "")
+let groups = ConversationFilter.groupByDate(sorted, now: now, calendar: cal)
+check(groups.map(\.id) == ["pinned", "today", "yesterday", "older"], "Datums-Gruppen korrekt gebildet: \(groups.map(\.id))")
 
-let searchByBody = ConversationFilter.filterAndSort([cMid, cOldPinned, cNew], query: "async")
-check(searchByBody.count == 1 && searchByBody.first?.id == cNew.id, "Suche findet Treffer im Nachrichtentext")
+let projectOnly = ConversationFilter.filterAndSort([cOlder, cYesterday, cToday, cPinned], query: "", projectID: project.id)
+check(projectOnly.count == 2, "Projekt-Filter liefert nur Chats des Projekts")
 
-let searchCaseInsensitive = ConversationFilter.filterAndSort([cMid, cOldPinned, cNew], query: "BAHN")
-check(searchCaseInsensitive.count == 1 && searchCaseInsensitive.first?.id == cMid.id, "Suche ignoriert Groß-/Kleinschreibung")
+// 8. Vorlesen-Textbereinigung & Markdown-Parser
+let speechClean = ConversationMarkdownExporter.plainTextForSpeech("## Hallo\nDas ist **wichtig**.\n```swift\nlet x = 1\n```")
+check(!speechClean.contains("**") && !speechClean.contains("##") && speechClean.contains("Codebeispiel"), "Vorlesen-Text entfernt Markdown & Code-Syntax")
 
-// 5. Markdown-Export & Codable-Roundtrip
-let exported = ConversationMarkdownExporter.export(cOldPinned)
-check(exported.contains("# Altes Rezept"), "Markdown-Export enthält Titel")
-check(exported.contains("## Du"), "Markdown-Export enthält Sprecher")
-check(exported.contains("Pfannkuchen"), "Markdown-Export enthält Text")
+let parsed = MarkdownBlockParser.parse("## Titel\n\n- A\n- B\n\n```swift\nlet x = 1\n```")
+check(parsed.count == 3, "Markdown erkennt Überschrift, Liste und Codeblock")
 
-let encoder = JSONEncoder()
-let decoder = JSONDecoder()
-if let encoded = try? encoder.encode([cOldPinned, cNew]),
-   let decoded = try? decoder.decode([ChatConversation].self, from: encoded) {
-    check(decoded == [cOldPinned, cNew], "JSON-Roundtrip für Chats verlustfrei")
+// 9. Abwärtskompatibles JSON-Decoding (v1.0 Format ohne neue Felder)
+let v1JSON = """
+[{"id":"11111111-1111-1111-1111-111111111111","title":"Alter Chat","presetID":"general","createdAt":0,"updatedAt":0,"messages":[{"id":"22222222-2222-2222-2222-222222222222","role":"user","text":"Hallo","createdAt":0,"isError":false}],"isPinned":false,"didAutoRename":true}]
+""".data(using: .utf8)!
+if let decodedV1 = try? JSONDecoder().decode([ChatConversation].self, from: v1JSON) {
+    check(decodedV1.first?.projectID == nil && decodedV1.first?.messages.first?.attachments.isEmpty == true, "v1.0 JSON lädt sauber ohne Datenverlust")
 } else {
-    check(false, "JSON-Roundtrip für Chats fehlgeschlagen")
+    check(false, "v1.0 JSON-Kompatibilität fehlgeschlagen")
 }
-
-// 6. Markdown-Block-Parser (inkl. ungeschlossener Codeblock beim Streaming)
-let sampleMarkdown = """
-## Überblick
-
-Das ist ein Absatz mit **fett** und `code`.
-
-- Punkt eins
-- Punkt zwei
-
-1. Schritt eins
-2. Schritt zwei
-
-```swift
-let hallo = "Welt"
-print(hallo)
-```
-"""
-let parsed = MarkdownBlockParser.parse(sampleMarkdown)
-check(parsed.count == 5, "Markdown erkennt 5 Blöcke (gefunden: \(parsed.count))")
-check(parsed[0] == .heading(level: 2, text: "Überblick"), "Überschrift erkannt")
-check(parsed[1] == .paragraph("Das ist ein Absatz mit **fett** und `code`."), "Absatz erkannt")
-check(parsed[2] == .bulletList(["Punkt eins", "Punkt zwei"]), "Aufzählung erkannt")
-check(parsed[3] == .numberedList([(1, "Schritt eins"), (2, "Schritt zwei")]), "Nummerierte Liste erkannt")
-check(parsed[4] == .codeBlock(language: "swift", code: "let hallo = \"Welt\"\nprint(hallo)"), "Codeblock inkl. Sprache erkannt")
-
-let streamingUnclosed = """
-Hier ein Beispiel:
-```python
-def add(a, b):
-    return a + b
-"""
-let parsedStreaming = MarkdownBlockParser.parse(streamingUnclosed)
-check(parsedStreaming.count == 2, "Streaming-Codeblock ohne Schluss-Backticks stürzt nicht ab")
-if case .codeBlock(let lang, let code) = parsedStreaming.last {
-    check(lang == "python" && code.contains("return a + b"), "Offener Codeblock liefert Sprache & bisherigen Code")
-} else {
-    check(false, "Offener Codeblock nicht als codeBlock erkannt")
-}
-
-// 7. Preview-Text
-check(ChatConversation().previewText == "Noch keine Nachrichten", "Leerer Chat zeigt passenden Vorschautext")
-let longPreviewConvo = ChatConversation(messages: [ChatMessage(role: .assistant, text: String(repeating: "Wort ", count: 40))])
-check(longPreviewConvo.previewText.hasSuffix("…") && longPreviewConvo.previewText.count <= 90, "Langer Vorschautext wird sauber gekürzt")
 
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")

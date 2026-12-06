@@ -1,6 +1,128 @@
 import Foundation
 
-// MARK: - Nachrichten & Unterhaltungen
+// MARK: - Anhänge (Bilder, Dokumente, erstellte Bilder)
+
+public enum AttachmentKind: String, Codable, Sendable, Equatable {
+    case image
+    case document
+    case generatedImage
+}
+
+public struct ChatAttachment: Identifiable, Codable, Sendable, Equatable {
+    public var id: UUID
+    public var kind: AttachmentKind
+    public var displayName: String
+    /// Relativer Dateiname im lokalen Attachments-Ordner (für Bilder/Dateien).
+    public var storedFileName: String?
+    /// Extrahierter Klartext (bei PDF/Dokumenten oder OCR-Fallback bei Bildern).
+    public var extractedText: String?
+    public var fileSizeBytes: Int
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        kind: AttachmentKind,
+        displayName: String,
+        storedFileName: String? = nil,
+        extractedText: String? = nil,
+        fileSizeBytes: Int = 0,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.displayName = displayName
+        self.storedFileName = storedFileName
+        self.extractedText = extractedText
+        self.fileSizeBytes = fileSizeBytes
+        self.createdAt = createdAt
+    }
+
+    public var isImage: Bool {
+        kind == .image || kind == .generatedImage
+    }
+
+    public var formattedSize: String {
+        guard fileSizeBytes > 0 else { return "" }
+        if fileSizeBytes < 1024 {
+            return "\(fileSizeBytes) B"
+        } else if fileSizeBytes < 1024 * 1024 {
+            return "\(max(1, fileSizeBytes / 1024)) KB"
+        } else {
+            let mb = Double(fileSizeBytes) / (1024.0 * 1024.0)
+            return String(format: "%.1f MB", mb)
+        }
+    }
+}
+
+// MARK: - Projekte (mit übergeordneten Anweisungen & optionalen Projekt-Dokumenten)
+
+public enum ProjectAccentTag: String, Codable, CaseIterable, Identifiable, Sendable {
+    case indigo, sage, amber, rose, slate
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .indigo: "Indigo"
+        case .sage: "Salbei"
+        case .amber: "Bernstein"
+        case .rose: "Koralle"
+        case .slate: "Schiefer"
+        }
+    }
+}
+
+public struct ChatProject: Identifiable, Codable, Sendable, Equatable {
+    public var id: UUID
+    public var name: String
+    public var symbol: String
+    public var accentTag: ProjectAccentTag
+    /// Übergeordnete Anweisungen – werden in jedem Chat dieses Projekts IMMER zuerst gelesen.
+    public var instructions: String
+    /// Optionale Projekt-Dokumente (PDF/Text), die jedem Chat im Projekt als Kontext dienen.
+    public var referenceDocuments: [ChatAttachment]
+    public var createdAt: Date
+    public var updatedAt: Date
+
+    public static let suggestedSymbols: [String] = [
+        "folder.fill",
+        "briefcase.fill",
+        "book.closed.fill",
+        "hammer.fill",
+        "lightbulb.fill",
+        "airplane",
+        "heart.text.square.fill",
+        "chevron.left.forwardslash.chevron.right",
+        "leaf.fill",
+        "doc.text.fill"
+    ]
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        symbol: String = "folder.fill",
+        accentTag: ProjectAccentTag = .indigo,
+        instructions: String = "",
+        referenceDocuments: [ChatAttachment] = [],
+        createdAt: Date = Date(),
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.symbol = symbol
+        self.accentTag = accentTag
+        self.instructions = instructions
+        self.referenceDocuments = referenceDocuments
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    public var hasInstructions: Bool {
+        !instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+// MARK: - Nachrichten & Unterhaltungen (abwärtskompatibel zu v1.0 JSON)
 
 public enum ChatRole: String, Codable, Sendable, Equatable {
     case user
@@ -14,6 +136,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var createdAt: Date
     public var isError: Bool
     public var durationSeconds: Double?
+    public var attachments: [ChatAttachment]
+    public var referencedChatTitles: [String]
 
     public init(
         id: UUID = UUID(),
@@ -21,7 +145,9 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         text: String,
         createdAt: Date = Date(),
         isError: Bool = false,
-        durationSeconds: Double? = nil
+        durationSeconds: Double? = nil,
+        attachments: [ChatAttachment] = [],
+        referencedChatTitles: [String] = []
     ) {
         self.id = id
         self.role = role
@@ -29,6 +155,24 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         self.createdAt = createdAt
         self.isError = isError
         self.durationSeconds = durationSeconds
+        self.attachments = attachments
+        self.referencedChatTitles = referencedChatTitles
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, role, text, createdAt, isError, durationSeconds, attachments, referencedChatTitles
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        role = try c.decode(ChatRole.self, forKey: .role)
+        text = try c.decode(String.self, forKey: .text)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        isError = try c.decodeIfPresent(Bool.self, forKey: .isError) ?? false
+        durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
+        attachments = try c.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
+        referencedChatTitles = try c.decodeIfPresent([String].self, forKey: .referencedChatTitles) ?? []
     }
 }
 
@@ -36,6 +180,8 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
     public var id: UUID
     public var title: String
     public var presetID: String
+    public var projectID: UUID?
+    public var linkedConversationIDs: [UUID]
     public var createdAt: Date
     public var updatedAt: Date
     public var messages: [ChatMessage]
@@ -48,6 +194,8 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
         id: UUID = UUID(),
         title: String = ChatConversation.defaultTitle,
         presetID: String = AssistantPreset.general.id,
+        projectID: UUID? = nil,
+        linkedConversationIDs: [UUID] = [],
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
         messages: [ChatMessage] = [],
@@ -57,6 +205,8 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
         self.id = id
         self.title = title
         self.presetID = presetID
+        self.projectID = projectID
+        self.linkedConversationIDs = linkedConversationIDs
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.messages = messages
@@ -64,18 +214,39 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
         self.didAutoRename = didAutoRename
     }
 
+    enum CodingKeys: String, CodingKey {
+        case id, title, presetID, projectID, linkedConversationIDs, createdAt, updatedAt, messages, isPinned, didAutoRename
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        presetID = try c.decode(String.self, forKey: .presetID)
+        projectID = try c.decodeIfPresent(UUID.self, forKey: .projectID)
+        linkedConversationIDs = try c.decodeIfPresent([UUID].self, forKey: .linkedConversationIDs) ?? []
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
+        isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
+        didAutoRename = try c.decodeIfPresent(Bool.self, forKey: .didAutoRename) ?? false
+    }
+
     public var previewText: String {
-        guard let last = messages.last(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-            return "Noch keine Nachrichten"
+        if let last = messages.last(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            let flattened = last.text
+                .replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: "  ", with: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if flattened.count <= 90 {
+                return flattened
+            }
+            return String(flattened.prefix(87)) + "…"
         }
-        let flattened = last.text
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "  ", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if flattened.count <= 90 {
-            return flattened
+        if let attachment = messages.last?.attachments.first {
+            return attachment.isImage ? "Bild: \(attachment.displayName)" : "Dokument: \(attachment.displayName)"
         }
-        return String(flattened.prefix(87)) + "…"
+        return "Noch keine Nachrichten"
     }
 
     public var isEmpty: Bool {
@@ -359,36 +530,335 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     public var creativity: CreativityMode
     public var customInstructions: String
     public var hapticsEnabled: Bool
+    public var autoSpeakVoiceReplies: Bool
 
     public init(
         defaultPresetID: String = AssistantPreset.general.id,
         creativity: CreativityMode = .balanced,
         customInstructions: String = "",
-        hapticsEnabled: Bool = true
+        hapticsEnabled: Bool = true,
+        autoSpeakVoiceReplies: Bool = false
     ) {
         self.defaultPresetID = defaultPresetID
         self.creativity = creativity
         self.customInstructions = customInstructions
         self.hapticsEnabled = hapticsEnabled
+        self.autoSpeakVoiceReplies = autoSpeakVoiceReplies
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        defaultPresetID = try c.decodeIfPresent(String.self, forKey: .defaultPresetID) ?? AssistantPreset.general.id
+        creativity = try c.decodeIfPresent(CreativityMode.self, forKey: .creativity) ?? .balanced
+        customInstructions = try c.decodeIfPresent(String.self, forKey: .customInstructions) ?? ""
+        hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
+        autoSpeakVoiceReplies = try c.decodeIfPresent(Bool.self, forKey: .autoSpeakVoiceReplies) ?? false
     }
 
     public func effectiveInstructions(for presetID: String) -> String {
-        let base = AssistantPreset.byID(presetID).systemInstructions
-        let custom = customInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !custom.isEmpty else { return base }
-        return """
-        \(base)
+        InstructionComposer.compose(
+            project: nil,
+            presetID: presetID,
+            globalCustomInstructions: customInstructions,
+            referencedChatsContext: nil,
+            hasChatSearchTool: false
+        )
+    }
+}
 
-        Zusätzlicher Wunsch des Nutzers:
-        \(custom)
-        """
+// MARK: - Prioritäts-Anweisungs-Composer (Projekt-Anweisung IMMER zuerst!)
+
+public enum InstructionComposer {
+    /// Baut die finalen System-Anweisungen in klarer Rangfolge:
+    /// 1. Übergeordnete Projekt-Anweisungen & Projekt-Dokumente (IMMER ZUERST!)
+    /// 2. Modus-Basis-Anweisung (Preset)
+    /// 3. Globale eigene Zusatz-Anweisung
+    /// 4. Referenzierte Chats + Hinweis auf Chat-Such-Werkzeug
+    public static func compose(
+        project: ChatProject?,
+        presetID: String,
+        globalCustomInstructions: String,
+        referencedChatsContext: String?,
+        hasChatSearchTool: Bool
+    ) -> String {
+        var sections: [String] = []
+
+        if let project {
+            let trimmedProjectInstructions = project.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
+            var projectBlock = "=== ÜBERGEORDNETE PROJEKT-ANWEISUNGEN (PROJEKT: „\(project.name)“ – IMMER ZUERST BEACHTEN) ==="
+            if !trimmedProjectInstructions.isEmpty {
+                projectBlock += "\n" + trimmedProjectInstructions
+            } else {
+                projectBlock += "\nDieser Chat gehört zum Projekt „\(project.name)“."
+            }
+
+            let docExcerpts = project.referenceDocuments.compactMap { doc -> String? in
+                let text = (doc.extractedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { return nil }
+                let clipped = text.count > 1200 ? String(text.prefix(1200)) + "…" : text
+                return "[Projekt-Dokument: \(doc.displayName)]\n\(clipped)"
+            }
+            if !docExcerpts.isEmpty {
+                projectBlock += "\n\nHinterlegte Projekt-Unterlagen:\n" + docExcerpts.joined(separator: "\n\n")
+            }
+            sections.append(projectBlock)
+        }
+
+        sections.append(AssistantPreset.byID(presetID).systemInstructions)
+
+        let custom = globalCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty {
+            sections.append("Zusätzlicher Wunsch des Nutzers:\n\(custom)")
+        }
+
+        if let ref = referencedChatsContext?.trimmingCharacters(in: .whitespacesAndNewlines), !ref.isEmpty {
+            sections.append(
+                """
+                === REFERENZIERTE ANDERE CHATS DES NUTZERS ===
+                Nutze diese Auszüge aus früheren Gesprächen, wenn sie zur aktuellen Frage passen:
+                \(ref)
+                """
+            )
+        }
+
+        if hasChatSearchTool {
+            sections.append(
+                "Hinweis: Wenn der Nutzer auf ein anderes Gespräch oder früher Besprochenes verweist, nutze das Werkzeug `searchOtherChats`, um relevante Auszüge aus anderen lokalen Chats nachzuschlagen."
+            )
+        }
+
+        return sections.joined(separator: "\n\n")
+    }
+}
+
+// MARK: - Chat-übergreifende Referenzen (Cross-Chat Search & Digest)
+
+public struct CrossChatHit: Sendable, Equatable {
+    public let conversationID: UUID
+    public let title: String
+    public let snippet: String
+    public let score: Int
+
+    public init(conversationID: UUID, title: String, snippet: String, score: Int) {
+        self.conversationID = conversationID
+        self.title = title
+        self.snippet = snippet
+        self.score = score
+    }
+}
+
+public enum CrossChatReferenceResolver {
+    private static let stopWords: Set<String> = [
+        "der", "die", "das", "ein", "eine", "einen", "einem", "einer", "und", "oder", "aber",
+        "mit", "von", "für", "auf", "aus", "bei", "nach", "über", "unter", "hier", "dort",
+        "ich", "du", "wir", "ihr", "sie", "mir", "mich", "uns", "haben", "hatten", "hast",
+        "sind", "war", "waren", "ist", "wird", "doch", "schon", "mal", "bitte", "kannst",
+        "chat", "anderen", "andere", "anderem", "besprochen", "gesagt", "thema", "frage"
+    ]
+
+    private static let recallCues: [String] = [
+        "anderen chat",
+        "anderem chat",
+        "letzten chat",
+        "vorherigen chat",
+        "früheren chat",
+        "im chat",
+        "schon besprochen",
+        "vorhin besprochen",
+        "letztes mal",
+        "erinnerst du dich",
+        "wie besprochen",
+        "aus dem anderen"
+    ]
+
+    public static func looksLikeCrossChatReference(_ prompt: String) -> Bool {
+        let lower = prompt.lowercased()
+        return recallCues.contains(where: lower.contains)
+    }
+
+    public static func formatDigest(
+        for conversations: [ChatConversation],
+        maxCharactersPerChat: Int = 900,
+        maxTotalCharacters: Int = 2200
+    ) -> String {
+        guard !conversations.isEmpty else { return "" }
+        var blocks: [String] = []
+        var total = 0
+
+        for convo in conversations {
+            let valid = convo.messages.filter { !$0.isError && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            guard !valid.isEmpty else { continue }
+
+            // Nimm die aussagekräftigsten jüngsten Nachrichten dieses Chats.
+            let recent = valid.suffix(6)
+            var lines: [String] = ["[Chat: „\(convo.title)“]"]
+            var used = lines[0].count
+
+            for msg in recent {
+                let speaker = msg.role == .user ? "Nutzer" : "KI"
+                let flat = msg.text
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let piece = flat.count > 260 ? String(flat.prefix(257)) + "…" : flat
+                let line = "- \(speaker): \(piece)"
+                if used + line.count + 1 > maxCharactersPerChat { break }
+                lines.append(line)
+                used += line.count + 1
+            }
+
+            let block = lines.joined(separator: "\n")
+            if total + block.count > maxTotalCharacters && !blocks.isEmpty { break }
+            blocks.append(block)
+            total += block.count + 2
+        }
+
+        return blocks.joined(separator: "\n\n")
+    }
+
+    public static func searchOtherChats(
+        query: String,
+        excluding currentConversationID: UUID,
+        in allConversations: [ChatConversation],
+        preferringProjectID: UUID? = nil,
+        limit: Int = 3
+    ) -> [CrossChatHit] {
+        let terms = tokenize(query)
+        let candidates = allConversations.filter { $0.id != currentConversationID && !$0.messages.isEmpty }
+        guard !candidates.isEmpty else { return [] }
+
+        var scored: [CrossChatHit] = []
+
+        for convo in candidates {
+            let titleLower = convo.title.lowercased()
+            let validMessages = convo.messages.filter { !$0.isError && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            guard !validMessages.isEmpty else { continue }
+
+            var score = 0
+            var bestMessage = validMessages.last!
+            var bestMessageScore = -1
+
+            if terms.isEmpty {
+                // Fallback bei allgemeiner Frage ("was haben wir im anderen Chat besprochen?"):
+                // Bevorzuge Chats im selben Projekt und die jüngsten Chats.
+                score = (preferringProjectID != nil && convo.projectID == preferringProjectID) ? 5 : 2
+            } else {
+                for term in terms {
+                    if titleLower.contains(term) {
+                        score += 6
+                    }
+                }
+                for msg in validMessages {
+                    let lower = msg.text.lowercased()
+                    var msgScore = 0
+                    for term in terms where lower.contains(term) {
+                        msgScore += 3
+                    }
+                    if msgScore > bestMessageScore {
+                        bestMessageScore = msgScore
+                        bestMessage = msg
+                    }
+                    score += msgScore
+                }
+                if score > 0, let pref = preferringProjectID, convo.projectID == pref {
+                    score += 3
+                }
+            }
+
+            guard score > 0 else { continue }
+
+            let snippet = buildSnippet(around: bestMessage, in: validMessages)
+            scored.append(CrossChatHit(conversationID: convo.id, title: convo.title, snippet: snippet, score: score))
+        }
+
+        let sorted = scored.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            let lDate = allConversations.first(where: { $0.id == lhs.conversationID })?.updatedAt ?? .distantPast
+            let rDate = allConversations.first(where: { $0.id == rhs.conversationID })?.updatedAt ?? .distantPast
+            return lDate > rDate
+        }
+
+        return Array(sorted.prefix(max(1, limit)))
+    }
+
+    private static func tokenize(_ text: String) -> [String] {
+        let separators = CharacterSet.alphanumerics.inverted
+        let raw = text.lowercased().components(separatedBy: separators)
+        var unique: [String] = []
+        for token in raw where token.count >= 3 && !stopWords.contains(token) {
+            if !unique.contains(token) {
+                unique.append(token)
+            }
+        }
+        return unique
+    }
+
+    private static func buildSnippet(around message: ChatMessage, in all: [ChatMessage]) -> String {
+        guard let idx = all.firstIndex(where: { $0.id == message.id }) else {
+            return String(message.text.prefix(320))
+        }
+        let start = max(0, idx - 1)
+        let end = min(all.count - 1, idx + 1)
+        let lines = all[start...end].map { msg -> String in
+            let speaker = msg.role == .user ? "Nutzer" : "KI"
+            let clean = msg.text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let clipped = clean.count > 220 ? String(clean.prefix(217)) + "…" : clean
+            return "\(speaker): \(clipped)"
+        }
+        return lines.joined(separator: " | ")
+    }
+}
+
+// MARK: - Dokument-Kontext in Prompt einbetten
+
+public enum PromptAttachmentFormatter {
+    public static func composeUserPrompt(
+        text: String,
+        attachments: [ChatAttachment],
+        includeImageOCRAsText: Bool,
+        maxDocumentCharsPerFile: Int = 3500
+    ) -> String {
+        var parts: [String] = []
+
+        for attachment in attachments {
+            if attachment.kind == .document {
+                let content = (attachment.extractedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !content.isEmpty {
+                    let clipped = content.count > maxDocumentCharsPerFile
+                        ? String(content.prefix(maxDocumentCharsPerFile)) + "\n… [Dokument für lokales Kontextfenster gekürzt]"
+                        : content
+                    parts.append("[Angehängtes Dokument: \(attachment.displayName)]\n\(clipped)")
+                } else {
+                    parts.append("[Angehängtes Dokument: \(attachment.displayName) – enthielt keinen lesbaren Text]")
+                }
+            } else if attachment.isImage && includeImageOCRAsText {
+                let ocr = (attachment.extractedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !ocr.isEmpty {
+                    parts.append("[Erkannter Text aus Bild „\(attachment.displayName)“]\n\(ocr)")
+                } else {
+                    parts.append("[Bild angehängt: \(attachment.displayName)]")
+                }
+            }
+        }
+
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            parts.append(trimmed)
+        } else if !attachments.isEmpty {
+            parts.append("Bitte analysiere oder fasse den angehängten Inhalt kurz auf Deutsch zusammen.")
+        }
+
+        return parts.joined(separator: "\n\n")
     }
 }
 
 // MARK: - Automatische Titel-Erzeugung
 
 public enum ConversationTitleBuilder {
-    public static func makeTitle(from firstPrompt: String, maxLength: Int = 42) -> String {
+    public static func makeTitle(from firstPrompt: String, fallbackAttachmentName: String? = nil, maxLength: Int = 42) -> String {
         let cleaned = firstPrompt
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -399,7 +869,10 @@ public enum ConversationTitleBuilder {
             .joined(separator: " ")
             .trimmingCharacters(in: CharacterSet(charactersIn: " \"„“'‚‘-–—•*#"))
 
-        guard !collapsed.isEmpty else {
+        if collapsed.isEmpty {
+            if let fallback = fallbackAttachmentName?.trimmingCharacters(in: .whitespacesAndNewlines), !fallback.isEmpty {
+                return String(fallback.prefix(maxLength))
+            }
             return ChatConversation.defaultTitle
         }
 
@@ -437,7 +910,6 @@ public struct ContextWindowPlan: Sendable, Equatable {
 }
 
 public enum ConversationWindowBuilder {
-    /// Konservative Token-Schätzung für deutsche Texte (~3,2 Zeichen pro Token + Overhead pro Nachricht).
     public static func estimateTokens(for text: String) -> Int {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return 0 }
@@ -445,11 +917,12 @@ public enum ConversationWindowBuilder {
     }
 
     public static func estimateTokens(for message: ChatMessage) -> Int {
-        estimateTokens(for: message.text) + 12
+        let docTokens = message.attachments.reduce(0) { acc, att in
+            acc + estimateTokens(for: att.extractedText ?? "") + (att.isImage ? 120 : 10)
+        }
+        return estimateTokens(for: message.text) + docTokens + 12
     }
 
-    /// Wählt die jüngsten gültigen Nachrichten (ohne Fehler-Bubbles) aus, die inklusive System-Anweisung
-    /// und Antwort-Puffer sicher ins Kontextfenster passen.
     public static func buildWindow(
         history: [ChatMessage],
         instructions: String,
@@ -458,7 +931,7 @@ public enum ConversationWindowBuilder {
         reservedResponseTokens: Int = 900
     ) -> ContextWindowPlan {
         let validHistory = history.filter {
-            !$0.isError && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            !$0.isError && (!$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.attachments.isEmpty)
         }
 
         let baseTokens = estimateTokens(for: instructions) + 24
@@ -479,7 +952,6 @@ public enum ConversationWindowBuilder {
         }
 
         var selected = Array(selectedReversed.reversed())
-        // Ein sauberer Gesprächseinstieg beginnt möglichst mit einer Nutzer-Nachricht, nicht mit einer verwaisten Antwort.
         while selected.first?.role == .assistant {
             let removed = selected.removeFirst()
             usedHistoryTokens = max(0, usedHistoryTokens - estimateTokens(for: removed))
@@ -497,18 +969,37 @@ public enum ConversationWindowBuilder {
     }
 }
 
-// MARK: - Suche, Sortierung & Markdown-Export
+// MARK: - Suche, Gruppierung & Markdown-Export
+
+public struct ConversationSectionGroup: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let conversations: [ChatConversation]
+
+    public init(id: String, title: String, conversations: [ChatConversation]) {
+        self.id = id
+        self.title = title
+        self.conversations = conversations
+    }
+}
 
 public enum ConversationFilter {
-    public static func filterAndSort(_ conversations: [ChatConversation], query: String) -> [ChatConversation] {
+    public static func filterAndSort(
+        _ conversations: [ChatConversation],
+        query: String,
+        projectID: UUID? = nil
+    ) -> [ChatConversation] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let filtered: [ChatConversation]
-        if q.isEmpty {
-            filtered = conversations
-        } else {
-            filtered = conversations.filter { convo in
-                if convo.title.lowercased().contains(q) { return true }
-                return convo.messages.contains { $0.text.lowercased().contains(q) }
+
+        let filtered = conversations.filter { convo in
+            if let projectID, convo.projectID != projectID {
+                return false
+            }
+            if q.isEmpty { return true }
+            if convo.title.lowercased().contains(q) { return true }
+            return convo.messages.contains {
+                $0.text.lowercased().contains(q)
+                    || $0.attachments.contains(where: { $0.displayName.lowercased().contains(q) })
             }
         }
 
@@ -519,15 +1010,54 @@ public enum ConversationFilter {
             return lhs.updatedAt > rhs.updatedAt
         }
     }
+
+    public static func groupByDate(
+        _ sortedConversations: [ChatConversation],
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [ConversationSectionGroup] {
+        var pinned: [ChatConversation] = []
+        var today: [ChatConversation] = []
+        var yesterday: [ChatConversation] = []
+        var lastWeek: [ChatConversation] = []
+        var older: [ChatConversation] = []
+
+        let startOfToday = calendar.startOfDay(for: now)
+        let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday
+        let startOfLastWeek = calendar.date(byAdding: .day, value: -7, to: startOfToday) ?? startOfToday
+
+        for convo in sortedConversations {
+            if convo.isPinned {
+                pinned.append(convo)
+            } else if convo.updatedAt >= startOfToday {
+                today.append(convo)
+            } else if convo.updatedAt >= startOfYesterday {
+                yesterday.append(convo)
+            } else if convo.updatedAt >= startOfLastWeek {
+                lastWeek.append(convo)
+            } else {
+                older.append(convo)
+            }
+        }
+
+        var groups: [ConversationSectionGroup] = []
+        if !pinned.isEmpty { groups.append(.init(id: "pinned", title: "Angepinnt", conversations: pinned)) }
+        if !today.isEmpty { groups.append(.init(id: "today", title: "Heute", conversations: today)) }
+        if !yesterday.isEmpty { groups.append(.init(id: "yesterday", title: "Gestern", conversations: yesterday)) }
+        if !lastWeek.isEmpty { groups.append(.init(id: "week", title: "Letzte 7 Tage", conversations: lastWeek)) }
+        if !older.isEmpty { groups.append(.init(id: "older", title: "Älter", conversations: older)) }
+        return groups
+    }
 }
 
 public enum ConversationMarkdownExporter {
-    public static func export(_ conversation: ChatConversation) -> String {
+    public static func export(_ conversation: ChatConversation, project: ChatProject? = nil) -> String {
         let preset = AssistantPreset.byID(conversation.presetID)
+        let projectTag = project.map { " · Projekt: \($0.name)" } ?? ""
         var lines: [String] = [
             "# \(conversation.title)",
             "",
-            "*Modus: \(preset.name) · Offline mit FoundationAI*",
+            "*Modus: \(preset.name)\(projectTag) · Offline mit FoundationAI*",
             ""
         ]
 
@@ -535,15 +1065,44 @@ public enum ConversationMarkdownExporter {
             let speaker = message.role == .user ? "Du" : "Apple KI (Offline)"
             lines.append("## \(speaker)")
             lines.append("")
-            lines.append(message.text.trimmingCharacters(in: .whitespacesAndNewlines))
-            lines.append("")
+            if !message.attachments.isEmpty {
+                let names = message.attachments.map(\.displayName).joined(separator: ", ")
+                lines.append("*Anhänge: \(names)*")
+                lines.append("")
+            }
+            if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                lines.append(message.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                lines.append("")
+            }
         }
 
         return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
     }
+
+    /// Entfernt Markdown-Zeichen für sauberes Vorlesen per Sprachausgabe.
+    public static func plainTextForSpeech(_ markdown: String) -> String {
+        var result = markdown
+        // Codeblöcke nicht Zeichen für Zeichen vorlesen.
+        while let startRange = result.range(of: "```") {
+            let afterStart = startRange.upperBound
+            if let endRange = result.range(of: "```", range: afterStart..<result.endIndex) {
+                result.replaceSubrange(startRange.lowerBound..<endRange.upperBound, with: " Codebeispiel. ")
+            } else {
+                result.removeSubrange(startRange.lowerBound..<result.endIndex)
+            }
+        }
+        let tokens = ["### ", "## ", "# ", "**", "__", "`", "* ", "- "]
+        for token in tokens {
+            result = result.replacingOccurrences(of: token, with: "")
+        }
+        return result
+            .replacingOccurrences(of: "\n\n", with: ". ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
-// MARK: - Markdown-Block-Parser (auch während des Live-Streamings robust)
+// MARK: - Markdown-Block-Parser
 
 public enum MarkdownBlock: Equatable, Sendable {
     case heading(level: Int, text: String)

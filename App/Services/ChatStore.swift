@@ -5,12 +5,16 @@ import Observation
 @Observable
 final class ChatStore {
     var conversations: [ChatConversation] = []
+    var projects: [ChatProject] = []
     var activeConversationID: UUID?
+    var selectedProjectFilterID: UUID?
     var preferences: ChatPreferences = ChatPreferences()
     var diagnostics: ModelDiagnostics = FoundationAIService.shared.diagnostics()
 
     var isGenerating: Bool = false
     var contextNotice: String?
+
+    let voice = VoiceService()
 
     private var generationTask: Task<Void, Never>?
     private let service = FoundationAIService.shared
@@ -32,21 +36,49 @@ final class ChatStore {
         }
 
         refreshDiagnostics()
-        prewarmCurrentPreset()
+        prewarmCurrentContext()
     }
+
+    // MARK: - Aktive Zustände
 
     var activeConversation: ChatConversation? {
         guard let id = activeConversationID else { return conversations.first }
         return conversations.first(where: { $0.id == id })
     }
 
+    var activeProject: ChatProject? {
+        guard let pid = activeConversation?.projectID else { return nil }
+        return projects.first(where: { $0.id == pid })
+    }
+
     var activePreset: AssistantPreset {
         AssistantPreset.byID(activeConversation?.presetID ?? preferences.defaultPresetID)
     }
 
+    func project(for id: UUID?) -> ChatProject? {
+        guard let id else { return nil }
+        return projects.first(where: { $0.id == id })
+    }
+
+    func conversations(inProject projectID: UUID) -> [ChatConversation] {
+        ConversationFilter.filterAndSort(conversations, query: "", projectID: projectID)
+    }
+
+    func otherConversationsAvailableForReference() -> [ChatConversation] {
+        guard let currentID = activeConversationID else { return [] }
+        return ConversationFilter.filterAndSort(conversations, query: "")
+            .filter { $0.id != currentID && !$0.messages.isEmpty }
+    }
+
     var estimatedContextPlan: ContextWindowPlan {
         let history = activeConversation?.messages ?? []
-        let instructions = preferences.effectiveInstructions(for: activePreset.id)
+        let instructions = InstructionComposer.compose(
+            project: activeProject,
+            presetID: activePreset.id,
+            globalCustomInstructions: preferences.customInstructions,
+            referencedChatsContext: nil,
+            hasChatSearchTool: false
+        )
         return ConversationWindowBuilder.buildWindow(
             history: history,
             instructions: instructions,
@@ -59,37 +91,90 @@ final class ChatStore {
         diagnostics = service.diagnostics()
     }
 
-    func prewarmCurrentPreset() {
-        let instructions = preferences.effectiveInstructions(for: activePreset.id)
+    func prewarmCurrentContext() {
+        let instructions = InstructionComposer.compose(
+            project: activeProject,
+            presetID: activePreset.id,
+            globalCustomInstructions: preferences.customInstructions,
+            referencedChatsContext: nil,
+            hasChatSearchTool: false
+        )
         service.prewarm(instructions: instructions)
     }
+
+    // MARK: - Projekte verwalten
+
+    @discardableResult
+    func saveProject(_ project: ChatProject) -> ChatProject {
+        var updated = project
+        updated.updatedAt = Date()
+        if let idx = projects.firstIndex(where: { $0.id == updated.id }) {
+            projects[idx] = updated
+        } else {
+            projects.insert(updated, at: 0)
+        }
+        saveProjects()
+        prewarmCurrentContext()
+        return updated
+    }
+
+    func deleteProject(_ projectID: UUID) {
+        if let project = projects.first(where: { $0.id == projectID }) {
+            for doc in project.referenceDocuments {
+                MediaAttachmentService.shared.removeStoredFile(named: doc.storedFileName)
+            }
+        }
+        projects.removeAll { $0.id == projectID }
+        // Bestehende Chats bleiben erhalten, werden nur aus dem Projekt gelöst.
+        for idx in conversations.indices where conversations[idx].projectID == projectID {
+            conversations[idx].projectID = nil
+        }
+        if selectedProjectFilterID == projectID {
+            selectedProjectFilterID = nil
+        }
+        saveProjects()
+        saveConversations()
+    }
+
+    func assignConversation(_ conversationID: UUID, toProject projectID: UUID?) {
+        guard let idx = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
+        conversations[idx].projectID = projectID
+        saveConversations()
+        prewarmCurrentContext()
+    }
+
+    // MARK: - Chats verwalten
 
     func selectConversation(_ id: UUID) {
         guard activeConversationID != id else { return }
         stopGeneration()
+        voice.stopSpeaking()
         activeConversationID = id
         contextNotice = nil
-        prewarmCurrentPreset()
+        prewarmCurrentContext()
     }
 
     @discardableResult
-    func createNewConversation(presetID: String? = nil) -> ChatConversation {
+    func createNewConversation(presetID: String? = nil, projectID: UUID? = nil) -> ChatConversation {
         stopGeneration()
+        voice.stopSpeaking()
         contextNotice = nil
 
-        // Wenn der aktuelle Chat noch völlig leer ist, einfach diesen weiterverwenden.
-        if let current = activeConversation, current.isEmpty {
+        if let current = activeConversation, current.isEmpty, current.projectID == projectID {
             if let presetID {
                 setPreset(presetID, for: current.id)
             }
             return activeConversation ?? current
         }
 
-        let newConvo = ChatConversation(presetID: presetID ?? preferences.defaultPresetID)
+        let newConvo = ChatConversation(
+            presetID: presetID ?? preferences.defaultPresetID,
+            projectID: projectID
+        )
         conversations.insert(newConvo, at: 0)
         activeConversationID = newConvo.id
         saveConversations()
-        prewarmCurrentPreset()
+        prewarmCurrentContext()
         return newConvo
     }
 
@@ -98,7 +183,14 @@ final class ChatStore {
         guard let idx = conversations.firstIndex(where: { $0.id == targetID }) else { return }
         conversations[idx].presetID = presetID
         saveConversations()
-        prewarmCurrentPreset()
+        prewarmCurrentContext()
+    }
+
+    func setLinkedConversations(_ ids: [UUID], for conversationID: UUID? = nil) {
+        let targetID = conversationID ?? activeConversationID
+        guard let idx = conversations.firstIndex(where: { $0.id == targetID }) else { return }
+        conversations[idx].linkedConversationIDs = ids.filter { $0 != conversations[idx].id }
+        saveConversations()
     }
 
     func togglePin(for id: UUID) {
@@ -119,8 +211,19 @@ final class ChatStore {
     func deleteConversation(_ id: UUID) {
         if activeConversationID == id {
             stopGeneration()
+            voice.stopSpeaking()
+        }
+        if let convo = conversations.first(where: { $0.id == id }) {
+            for msg in convo.messages {
+                for att in msg.attachments {
+                    MediaAttachmentService.shared.removeStoredFile(named: att.storedFileName)
+                }
+            }
         }
         conversations.removeAll { $0.id == id }
+        for idx in conversations.indices {
+            conversations[idx].linkedConversationIDs.removeAll { $0 == id }
+        }
         if conversations.isEmpty {
             let fresh = ChatConversation(presetID: preferences.defaultPresetID)
             conversations = [fresh]
@@ -133,6 +236,14 @@ final class ChatStore {
 
     func clearAllConversations() {
         stopGeneration()
+        voice.stopSpeaking()
+        for convo in conversations {
+            for msg in convo.messages {
+                for att in msg.attachments {
+                    MediaAttachmentService.shared.removeStoredFile(named: att.storedFileName)
+                }
+            }
+        }
         let fresh = ChatConversation(presetID: preferences.defaultPresetID)
         conversations = [fresh]
         activeConversationID = fresh.id
@@ -143,15 +254,57 @@ final class ChatStore {
     func updatePreferences(_ mutate: (inout ChatPreferences) -> Void) {
         mutate(&preferences)
         savePreferences()
-        prewarmCurrentPreset()
+        prewarmCurrentContext()
+    }
+
+    // MARK: - Erstelltes Bild (Image Playground) direkt in den Chat einfügen
+
+    func appendGeneratedImage(attachment: ChatAttachment, promptHint: String) {
+        if activeConversationID == nil || !conversations.contains(where: { $0.id == activeConversationID }) {
+            _ = createNewConversation()
+        }
+        guard let conversationID = activeConversationID,
+              let idx = conversations.firstIndex(where: { $0.id == conversationID }) else {
+            return
+        }
+
+        let trimmedHint = promptHint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedHint.isEmpty {
+            conversations[idx].messages.append(
+                ChatMessage(role: .user, text: "Bild erstellt: \(trimmedHint)")
+            )
+            if !conversations[idx].didAutoRename {
+                conversations[idx].title = ConversationTitleBuilder.makeTitle(from: trimmedHint, fallbackAttachmentName: attachment.displayName)
+                conversations[idx].didAutoRename = true
+            }
+        } else if !conversations[idx].didAutoRename {
+            conversations[idx].title = "Offline-Bild"
+            conversations[idx].didAutoRename = true
+        }
+
+        let reply = ChatMessage(
+            role: .assistant,
+            text: "Dein Bild wurde lokal auf dem Gerät erstellt. Du kannst es direkt antippen oder unten in Fotos sichern.",
+            attachments: [attachment]
+        )
+        conversations[idx].messages.append(reply)
+        conversations[idx].updatedAt = Date()
+        saveConversations()
+        AppHaptics.success(enabled: preferences.hapticsEnabled)
     }
 
     // MARK: - Senden, Streaming, Stoppen & Neu-Generieren
 
-    func sendMessage(_ rawText: String) {
+    func sendMessage(
+        _ rawText: String,
+        attachments: [ChatAttachment] = [],
+        explicitReferencedChatIDs: [UUID] = [],
+        spokenInput: Bool = false
+    ) {
         let prompt = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty, !isGenerating else { return }
+        guard (!prompt.isEmpty || !attachments.isEmpty), !isGenerating else { return }
 
+        voice.stopSpeaking()
         refreshDiagnostics()
 
         if activeConversationID == nil || !conversations.contains(where: { $0.id == activeConversationID }) {
@@ -163,8 +316,26 @@ final class ChatStore {
             return
         }
 
+        // Zusammenführen von gespeicherten Chat-Verknüpfungen + aktuell angehängten Referenzen
+        var combinedRefIDs = conversations[idx].linkedConversationIDs
+        for id in explicitReferencedChatIDs where id != conversationID && !combinedRefIDs.contains(id) {
+            combinedRefIDs.append(id)
+        }
+        conversations[idx].linkedConversationIDs = combinedRefIDs
+
+        let referencedConvos = combinedRefIDs.compactMap { refID in
+            conversations.first(where: { $0.id == refID })
+        }
+
         let priorHistory = conversations[idx].messages
-        let userMessage = ChatMessage(role: .user, text: prompt)
+        let userMessage = ChatMessage(
+            role: .user,
+            text: prompt,
+            attachments: attachments,
+            referencedChatTitles: explicitReferencedChatIDs.compactMap { id in
+                conversations.first(where: { $0.id == id })?.title
+            }
+        )
         let placeholderAssistant = ChatMessage(role: .assistant, text: "")
 
         conversations[idx].messages.append(userMessage)
@@ -172,7 +343,10 @@ final class ChatStore {
         conversations[idx].updatedAt = Date()
 
         if !conversations[idx].didAutoRename {
-            conversations[idx].title = ConversationTitleBuilder.makeTitle(from: prompt)
+            conversations[idx].title = ConversationTitleBuilder.makeTitle(
+                from: prompt,
+                fallbackAttachmentName: attachments.first?.displayName
+            )
             conversations[idx].didAutoRename = true
         }
 
@@ -185,7 +359,11 @@ final class ChatStore {
             assistantMessageID: placeholderAssistant.id,
             priorHistory: priorHistory,
             prompt: prompt,
-            presetID: conversations[idx].presetID
+            attachments: attachments,
+            explicitReferencedChats: referencedConvos,
+            presetID: conversations[idx].presetID,
+            project: project(for: conversations[idx].projectID),
+            autoSpeakReply: spokenInput || preferences.autoSpeakVoiceReplies
         )
     }
 
@@ -196,7 +374,7 @@ final class ChatStore {
             return
         }
 
-        // Letzte Assistenten-Antwort entfernen, sofern vorhanden.
+        voice.stopSpeaking()
         if conversations[idx].messages.last?.role == .assistant {
             conversations[idx].messages.removeLast()
         }
@@ -211,12 +389,20 @@ final class ChatStore {
         saveConversations()
         contextNotice = nil
 
+        let referencedConvos = conversations[idx].linkedConversationIDs.compactMap { refID in
+            conversations.first(where: { $0.id == refID })
+        }
+
         startStreaming(
             conversationID: conversationID,
             assistantMessageID: placeholderAssistant.id,
             priorHistory: priorHistory,
             prompt: lastUser.text,
-            presetID: conversations[idx].presetID
+            attachments: lastUser.attachments,
+            explicitReferencedChats: referencedConvos,
+            presetID: conversations[idx].presetID,
+            project: project(for: conversations[idx].projectID),
+            autoSpeakReply: preferences.autoSpeakVoiceReplies
         )
     }
 
@@ -242,19 +428,30 @@ final class ChatStore {
         assistantMessageID: UUID,
         priorHistory: [ChatMessage],
         prompt: String,
-        presetID: String
+        attachments: [ChatAttachment],
+        explicitReferencedChats: [ChatConversation],
+        presetID: String,
+        project: ChatProject?,
+        autoSpeakReply: Bool
     ) {
-        let instructions = preferences.effectiveInstructions(for: presetID)
         let creativity = preferences.creativity
+        let globalCustom = preferences.customInstructions
+        let allSnapshot = conversations
         isGenerating = true
 
         generationTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let outcome = try await self.service.streamReply(
+                    conversationID: conversationID,
+                    project: project,
+                    presetID: presetID,
+                    globalCustomInstructions: globalCustom,
                     history: priorHistory,
-                    instructions: instructions,
                     prompt: prompt,
+                    attachments: attachments,
+                    explicitReferencedChats: explicitReferencedChats,
+                    allConversations: allSnapshot,
                     creativity: creativity
                 ) { partial in
                     self.updateAssistantMessage(
@@ -262,7 +459,8 @@ final class ChatStore {
                         messageID: assistantMessageID,
                         text: partial,
                         isError: false,
-                        duration: nil
+                        duration: nil,
+                        referencedTitles: nil
                     )
                 }
 
@@ -275,7 +473,8 @@ final class ChatStore {
                     messageID: assistantMessageID,
                     text: finalBody,
                     isError: outcome.finalText.isEmpty,
-                    duration: outcome.durationSeconds
+                    duration: outcome.durationSeconds,
+                    referencedTitles: outcome.referencedChatTitles
                 )
 
                 if outcome.trimmedOlderMessagesCount > 0 {
@@ -288,6 +487,10 @@ final class ChatStore {
                 self.generationTask = nil
                 self.saveConversations()
                 AppHaptics.success(enabled: self.preferences.hapticsEnabled)
+
+                if autoSpeakReply && !outcome.finalText.isEmpty {
+                    self.voice.speak(text: finalBody, messageID: assistantMessageID)
+                }
             } catch is CancellationError {
                 self.isGenerating = false
                 self.generationTask = nil
@@ -298,7 +501,8 @@ final class ChatStore {
                     messageID: assistantMessageID,
                     text: error.localizedDescription,
                     isError: true,
-                    duration: nil
+                    duration: nil,
+                    referencedTitles: nil
                 )
                 self.isGenerating = false
                 self.generationTask = nil
@@ -313,7 +517,8 @@ final class ChatStore {
         messageID: UUID,
         text: String,
         isError: Bool,
-        duration: Double?
+        duration: Double?,
+        referencedTitles: [String]?
     ) {
         guard let cIdx = conversations.firstIndex(where: { $0.id == conversationID }),
               let mIdx = conversations[cIdx].messages.firstIndex(where: { $0.id == messageID }) else {
@@ -324,13 +529,20 @@ final class ChatStore {
         if let duration {
             conversations[cIdx].messages[mIdx].durationSeconds = duration
         }
+        if let referencedTitles {
+            conversations[cIdx].messages[mIdx].referencedChatTitles = referencedTitles
+        }
         conversations[cIdx].updatedAt = Date()
     }
 
-    // MARK: - Lokale Persistenz (100 % auf dem Gerät)
+    // MARK: - Lokale Persistenz
 
     private var conversationsURL: URL {
         storageDirectory.appendingPathComponent("conversations.json")
+    }
+
+    private var projectsURL: URL {
+        storageDirectory.appendingPathComponent("projects.json")
     }
 
     private var preferencesURL: URL {
@@ -345,6 +557,10 @@ final class ChatStore {
            let loaded = try? decoder.decode([ChatConversation].self, from: data) {
             conversations = loaded
         }
+        if let data = try? Data(contentsOf: projectsURL),
+           let loaded = try? decoder.decode([ChatProject].self, from: data) {
+            projects = loaded
+        }
         if let data = try? Data(contentsOf: preferencesURL),
            let loaded = try? decoder.decode(ChatPreferences.self, from: data) {
             preferences = loaded
@@ -356,6 +572,13 @@ final class ChatStore {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(conversations) else { return }
         try? data.write(to: conversationsURL, options: [.atomic])
+    }
+
+    private func saveProjects() {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(projects) else { return }
+        try? data.write(to: projectsURL, options: [.atomic])
     }
 
     private func savePreferences() {

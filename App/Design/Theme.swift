@@ -88,6 +88,26 @@ struct AppTheme: Equatable {
     static func forScheme(_ scheme: ColorScheme) -> AppTheme {
         scheme == .dark ? .dark : .light
     }
+
+    func projectColor(for tag: ProjectAccentTag) -> Color {
+        switch tag {
+        case .indigo: accent
+        case .sage: ok
+        case .amber: warning
+        case .rose: danger
+        case .slate: secondaryText
+        }
+    }
+
+    func projectSoftColor(for tag: ProjectAccentTag) -> Color {
+        switch tag {
+        case .indigo: accentSoft
+        case .sage: okSoft
+        case .amber: warningSoft
+        case .rose: dangerSoft
+        case .slate: secondarySurface
+        }
+    }
 }
 
 private struct ThemeKey: EnvironmentKey {

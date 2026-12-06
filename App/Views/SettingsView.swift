@@ -1,9 +1,11 @@
+import ImagePlayground
 import SwiftUI
 import UIKit
 
 struct SettingsView: View {
     @Environment(\.theme) private var theme
     @Environment(\.openURL) private var openURL
+    @Environment(\.supportsImagePlayground) private var supportsImagePlayground
     @AppStorage("app.appearance") private var appearanceRaw: String = AppAppearance.system.rawValue
     @Bindable var store: ChatStore
 
@@ -56,6 +58,18 @@ struct SettingsView: View {
                             value: store.diagnostics.supportsGerman ? "Unterstützt" : "Eingeschränkt"
                         )
                         DiagnosticRow(
+                            label: "Bild-Analyse",
+                            value: store.diagnostics.supportsNativeVision ? "Nativ (iOS 27) + OCR" : "Texterkennung (OCR)"
+                        )
+                        DiagnosticRow(
+                            label: "Offline-Bilder (Image Playground)",
+                            value: supportsImagePlayground ? "Bereit" : "Nur auf kompatiblem Gerät"
+                        )
+                        DiagnosticRow(
+                            label: "Offline-Einsprechen",
+                            value: store.voice.supportsOfflineDictation ? "Bereit (Deutsch)" : "System-Diktat"
+                        )
+                        DiagnosticRow(
                             label: "Kontextfenster",
                             value: store.diagnostics.contextTokenLimit > 0
                                 ? "~\(store.diagnostics.contextTokenLimit) Tokens"
@@ -87,8 +101,18 @@ struct SettingsView: View {
                         .foregroundStyle(theme.secondaryText)
                 }
 
-                // 2. Verhalten & Kreativität
+                // 2. Sprache & Gesprächs-Verhalten
                 Section {
+                    Toggle("Antworten automatisch vorlesen", isOn: Binding(
+                        get: { store.preferences.autoSpeakVoiceReplies },
+                        set: { newValue in
+                            store.updatePreferences { $0.autoSpeakVoiceReplies = newValue }
+                            if !newValue { store.voice.stopSpeaking() }
+                        }
+                    ))
+                    .tint(theme.accent)
+                    .listRowBackground(theme.card)
+
                     Picker("Standard-Modus", selection: Binding(
                         get: { store.preferences.defaultPresetID },
                         set: { newValue in
@@ -122,7 +146,7 @@ struct SettingsView: View {
                     .listRowBackground(theme.card)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Eigene Zusatz-Anweisung (optional)")
+                        Text("Globale Zusatz-Anweisung (optional)")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(theme.text)
                         TextField(
@@ -140,7 +164,10 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                     .listRowBackground(theme.card)
                 } header: {
-                    Text("Gesprächs-Verhalten")
+                    Text("Sprache & Verhalten")
+                        .foregroundStyle(theme.secondaryText)
+                } footer: {
+                    Text("Wenn ein Chat zu einem Projekt gehört, werden die Projekt-Anweisungen immer zuerst gelesen.")
                         .foregroundStyle(theme.secondaryText)
                 }
 
@@ -172,7 +199,7 @@ struct SettingsView: View {
                         InfoBullet(
                             symbol: "checkmark.circle.fill",
                             color: theme.ok,
-                            text: "Stark bei Texten, Zusammenfassungen, Übersetzungen, Brainstorming, Erklärungen und Alltagshilfe – komplett ohne Netz."
+                            text: "100 % lokal: Spracheingabe, Vorlesen, PDF-Auswertung, Bild-Analyse, Bild-Erstellung (Image Playground) und Chat-Suche funktionieren direkt auf deinem Gerät."
                         )
                         InfoBullet(
                             symbol: "info.circle.fill",
@@ -182,7 +209,7 @@ struct SettingsView: View {
                         InfoBullet(
                             symbol: "memorychip",
                             color: theme.accent,
-                            text: "Kurze Chats sind am besten: Wenn eine Unterhaltung sehr lang wird, kürzt die App automatisch die ältesten Nachrichten."
+                            text: "Kurze Dokumente & Chats sind am besten: Sehr lange PDFs oder Chats werden automatisch passend fürs lokale Kontextfenster gekürzt."
                         )
                     }
                     .padding(.vertical, 4)
@@ -201,7 +228,7 @@ struct SettingsView: View {
                     }
                     .listRowBackground(theme.card)
                 } footer: {
-                    Text("FoundationAI · komaLabs · Alle Chats werden ausschließlich lokal auf diesem Gerät gespeichert.")
+                    Text("FoundationAI · komaLabs · Alle Chats, Projekte und Anhänge bleiben ausschließlich auf diesem Gerät.")
                         .foregroundStyle(theme.secondaryText)
                 }
             }
@@ -220,7 +247,7 @@ struct SettingsView: View {
                 store.clearAllConversations()
             }
         } message: {
-            Text("Alle lokal gespeicherten Unterhaltungen werden dauerhaft von diesem Gerät entfernt.")
+            Text("Alle lokal gespeicherten Unterhaltungen werden dauerhaft entfernt. Deine Projekte bleiben erhalten.")
         }
     }
 }

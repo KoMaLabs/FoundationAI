@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -55,6 +56,7 @@ struct ModelDiagnostics: Equatable, Sendable {
     let headline: String
     let detail: String
     let supportsGerman: Bool
+    let supportsNativeVision: Bool
     let modelVariantName: String
     let contextTokenLimit: Int
     let isSimulator: Bool
@@ -65,6 +67,7 @@ struct StreamReplyOutcome: Sendable {
     let trimmedOlderMessagesCount: Int
     let usedContextTokensEstimate: Int
     let durationSeconds: Double
+    let referencedChatTitles: [String]
 }
 
 enum FoundationAIError: LocalizedError {
@@ -95,8 +98,64 @@ enum FoundationAIError: LocalizedError {
     }
 }
 
+// MARK: - On-Device Tool: Andere lokale Chats durchsuchen
+
+#if !targetEnvironment(simulator) && canImport(FoundationModels)
+private final class ReferencedTitlesRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var titles: [String] = []
+
+    func record(_ newTitles: [String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        for title in newTitles where !titles.contains(title) {
+            titles.append(title)
+        }
+    }
+
+    var recordedTitles: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return titles
+    }
+}
+
+private struct SearchOtherChatsTool: Tool {
+    let name = "searchOtherChats"
+    let description = "Durchsucht andere lokal gespeicherte Chats des Nutzers nach Stichwörtern oder früher besprochenen Themen."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "Ein oder mehrere kurze Suchbegriffe aus dem früheren Chat")
+        var query: String
+    }
+
+    let currentConversationID: UUID
+    let projectID: UUID?
+    let allConversations: [ChatConversation]
+    let recorder: ReferencedTitlesRecorder
+
+    func call(arguments: Arguments) async throws -> String {
+        let hits = CrossChatReferenceResolver.searchOtherChats(
+            query: arguments.query,
+            excluding: currentConversationID,
+            in: allConversations,
+            preferringProjectID: projectID,
+            limit: 3
+        )
+        guard !hits.isEmpty else {
+            return "In anderen lokalen Chats wurde zu „\(arguments.query)“ nichts Passendes gefunden."
+        }
+        recorder.record(hits.map(\.title))
+        return hits.map { hit in
+            "[Chat: „\(hit.title)“]\n\(hit.snippet)"
+        }.joined(separator: "\n\n")
+    }
+}
+#endif
+
 /// Kapselt Apples On-Device-Foundation-Model (`SystemLanguageModel` / `LanguageModelSession`)
-/// inkl. Live-Streaming, Transcript-Wiederherstellung, Prewarm und automatischer Kontext-Kürzung.
+/// inkl. Live-Streaming, iOS-27-Bild-Anhängen, Dokument-Kontext, Projekt-Anweisungen und Cross-Chat-Tool.
 final class FoundationAIService: @unchecked Sendable {
     static let shared = FoundationAIService()
 
@@ -107,8 +166,9 @@ final class FoundationAIService: @unchecked Sendable {
         return ModelDiagnostics(
             status: .simulatorPreview,
             headline: "Simulator-Vorschaumodus aktiv",
-            detail: "Im iOS-Simulator liefert Apple kein echtes On-Device-Sprachmodell. Du kannst hier Oberfläche, Streaming, Modi und Layouts prüfen – echtes Offline-Chatten läuft direkt auf deinem iPhone oder iPhone Duo.",
+            detail: "Im iOS-Simulator liefert Apple kein echtes On-Device-Sprachmodell. Du kannst hier Oberfläche, Projekte, Drawer, Anhänge und Streaming prüfen – echtes Offline-Chatten läuft direkt auf deinem iPhone oder iPhone Duo.",
             supportsGerman: true,
+            supportsNativeVision: true,
             modelVariantName: "Simulator-Vorschau (kein echtes Modell)",
             contextTokenLimit: 4096,
             isSimulator: true
@@ -120,11 +180,13 @@ final class FoundationAIService: @unchecked Sendable {
 
         var variantName = "Apple On-Device Foundation Model"
         var contextLimit = 4096
+        var supportsVision = false
         if #available(iOS 27.0, *) {
             variantName = model.variant.displayName
             if model.contextSize > 0 {
                 contextLimit = model.contextSize
             }
+            supportsVision = true
         }
 
         switch model.availability {
@@ -134,6 +196,7 @@ final class FoundationAIService: @unchecked Sendable {
                 headline: "Apples lokales Modell ist bereit",
                 detail: "Alle Antworten werden direkt auf deinem Gerät berechnet – komplett ohne Internetverbindung und ohne Cloud.",
                 supportsGerman: supportsDE,
+                supportsNativeVision: supportsVision,
                 modelVariantName: variantName,
                 contextTokenLimit: contextLimit,
                 isSimulator: false
@@ -146,6 +209,7 @@ final class FoundationAIService: @unchecked Sendable {
                     headline: "Apple Intelligence ist noch ausgeschaltet",
                     detail: "Öffne auf deinem iPhone Einstellungen → Apple Intelligence & Siri und aktiviere Apple Intelligence. Danach lädt das Modell einmalig per WLAN herunter.",
                     supportsGerman: supportsDE,
+                    supportsNativeVision: supportsVision,
                     modelVariantName: variantName,
                     contextTokenLimit: contextLimit,
                     isSimulator: false
@@ -156,6 +220,7 @@ final class FoundationAIService: @unchecked Sendable {
                     headline: "Das Offline-Modell wird noch vorbereitet",
                     detail: "iOS lädt oder optimiert das Sprachmodell gerade im Hintergrund (am besten mit WLAN und Strom). Sobald es fertig ist, funktioniert der Chat komplett offline.",
                     supportsGerman: supportsDE,
+                    supportsNativeVision: supportsVision,
                     modelVariantName: variantName,
                     contextTokenLimit: contextLimit,
                     isSimulator: false
@@ -166,6 +231,7 @@ final class FoundationAIService: @unchecked Sendable {
                     headline: "Dieses Gerät unterstützt Apple Intelligence nicht",
                     detail: "Für das lokale Foundation Model braucht es mindestens ein iPhone 15 Pro / Pro Max, ein iPhone der 16/17/18-Serie, ein iPhone Duo oder ein iPad/Mac mit Apple Silicon.",
                     supportsGerman: false,
+                    supportsNativeVision: false,
                     modelVariantName: "Nicht verfügbar",
                     contextTokenLimit: 0,
                     isSimulator: false
@@ -176,6 +242,7 @@ final class FoundationAIService: @unchecked Sendable {
                     headline: "Modell aktuell nicht verfügbar",
                     detail: "Apples Sprachmodell meldet gerade einen unbekannten Status. Prüfe Einstellungen → Apple Intelligence & Siri oder starte die App kurz neu.",
                     supportsGerman: supportsDE,
+                    supportsNativeVision: supportsVision,
                     modelVariantName: variantName,
                     contextTokenLimit: contextLimit,
                     isSimulator: false
@@ -188,6 +255,7 @@ final class FoundationAIService: @unchecked Sendable {
             headline: "FoundationModels nicht verfügbar",
             detail: "Dieses System enthält kein Apple FoundationModels-Framework.",
             supportsGerman: false,
+            supportsNativeVision: false,
             modelVariantName: "Nicht verfügbar",
             contextTokenLimit: 0,
             isSimulator: false
@@ -205,18 +273,52 @@ final class FoundationAIService: @unchecked Sendable {
     }
 
     func streamReply(
+        conversationID: UUID,
+        project: ChatProject?,
+        presetID: String,
+        globalCustomInstructions: String,
         history: [ChatMessage],
-        instructions: String,
         prompt: String,
+        attachments: [ChatAttachment],
+        explicitReferencedChats: [ChatConversation],
+        allConversations: [ChatConversation],
         creativity: CreativityMode,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> StreamReplyOutcome {
         let startedAt = Date()
 
+        // Automatische Erkennung, wenn der Nutzer auf "anderen Chat" verweist, auch ohne explizite @-Auswahl.
+        var referencedConversations = explicitReferencedChats
+        var referencedTitles = explicitReferencedChats.map(\.title)
+        if CrossChatReferenceResolver.looksLikeCrossChatReference(prompt) {
+            let autoHits = CrossChatReferenceResolver.searchOtherChats(
+                query: prompt,
+                excluding: conversationID,
+                in: allConversations,
+                preferringProjectID: project?.id,
+                limit: 2
+            )
+            for hit in autoHits {
+                if !referencedConversations.contains(where: { $0.id == hit.conversationID }),
+                   let found = allConversations.first(where: { $0.id == hit.conversationID }) {
+                    referencedConversations.append(found)
+                    if !referencedTitles.contains(found.title) {
+                        referencedTitles.append(found.title)
+                    }
+                }
+            }
+        }
+
+        let referencedDigest = CrossChatReferenceResolver.formatDigest(for: referencedConversations)
+        let hasOtherChats = allConversations.contains { $0.id != conversationID && !$0.messages.isEmpty }
+
         #if targetEnvironment(simulator)
         return try await streamSimulatorPreview(
+            project: project,
             history: history,
             prompt: prompt,
+            attachments: attachments,
+            referencedTitles: referencedTitles,
             startedAt: startedAt,
             onToken: onToken
         )
@@ -227,51 +329,92 @@ final class FoundationAIService: @unchecked Sendable {
             throw FoundationAIError.unavailable(diag.detail)
         }
 
+        let instructions = InstructionComposer.compose(
+            project: project,
+            presetID: presetID,
+            globalCustomInstructions: globalCustomInstructions,
+            referencedChatsContext: referencedDigest,
+            hasChatSearchTool: hasOtherChats
+        )
+
+        let imageAttachments = attachments.filter(\.isImage)
+        let loadedCGImages: [CGImage] = imageAttachments.compactMap { att in
+            MediaAttachmentService.shared.loadImage(named: att.storedFileName)?.cgImage
+        }
+        let useNativeVision = diag.supportsNativeVision && !loadedCGImages.isEmpty
+
+        let formattedPrompt = PromptAttachmentFormatter.composeUserPrompt(
+            text: prompt,
+            attachments: attachments,
+            includeImageOCRAsText: !useNativeVision
+        )
+
         let tokenLimit = max(2048, diag.contextTokenLimit)
         let initialPlan = ConversationWindowBuilder.buildWindow(
             history: history,
             instructions: instructions,
-            upcomingPrompt: prompt,
+            upcomingPrompt: formattedPrompt,
             contextTokenLimit: tokenLimit
         )
 
+        let recorder = ReferencedTitlesRecorder()
+        let tools: [any Tool] = hasOtherChats
+            ? [SearchOtherChatsTool(
+                currentConversationID: conversationID,
+                projectID: project?.id,
+                allConversations: allConversations,
+                recorder: recorder
+            )]
+            : []
+
         do {
-            let text = try await executeStream(
+            let text = try await executeStreamWithVisionFallback(
                 includedHistory: initialPlan.includedMessages,
                 instructions: instructions,
-                prompt: prompt,
+                formattedPrompt: formattedPrompt,
+                rawPrompt: prompt,
+                attachments: attachments,
+                cgImages: useNativeVision ? loadedCGImages : [],
+                tools: tools,
                 creativity: creativity,
                 onToken: onToken
             )
+            let combinedRefs = mergeUnique(referencedTitles, recorder.recordedTitles)
             return StreamReplyOutcome(
                 finalText: text,
                 trimmedOlderMessagesCount: initialPlan.droppedCount,
                 usedContextTokensEstimate: initialPlan.estimatedTokens + ConversationWindowBuilder.estimateTokens(for: text),
-                durationSeconds: Date().timeIntervalSince(startedAt)
+                durationSeconds: Date().timeIntervalSince(startedAt),
+                referencedChatTitles: combinedRefs
             )
         } catch let error where isContextOverflow(error) {
-            // Automatischer Rettungs-Versuch: nur die letzten 4 Nachrichten + aktuelle Frage behalten.
             let tighterHistory = Array(initialPlan.includedMessages.suffix(4))
             let fallbackPlan = ConversationWindowBuilder.buildWindow(
                 history: tighterHistory,
                 instructions: instructions,
-                upcomingPrompt: prompt,
+                upcomingPrompt: formattedPrompt,
                 contextTokenLimit: max(1800, tokenLimit / 2)
             )
             do {
-                let text = try await executeStream(
+                let text = try await executeStreamWithVisionFallback(
                     includedHistory: fallbackPlan.includedMessages,
                     instructions: instructions,
-                    prompt: prompt,
+                    formattedPrompt: formattedPrompt,
+                    rawPrompt: prompt,
+                    attachments: attachments,
+                    cgImages: useNativeVision ? loadedCGImages : [],
+                    tools: tools,
                     creativity: creativity,
                     onToken: onToken
                 )
                 let totalDropped = max(1, history.filter { !$0.isError }.count - fallbackPlan.includedMessages.count)
+                let combinedRefs = mergeUnique(referencedTitles, recorder.recordedTitles)
                 return StreamReplyOutcome(
                     finalText: text,
                     trimmedOlderMessagesCount: totalDropped,
                     usedContextTokensEstimate: fallbackPlan.estimatedTokens + ConversationWindowBuilder.estimateTokens(for: text),
-                    durationSeconds: Date().timeIntervalSince(startedAt)
+                    durationSeconds: Date().timeIntervalSince(startedAt),
+                    referencedChatTitles: combinedRefs
                 )
             } catch {
                 throw mapModelError(error)
@@ -285,19 +428,85 @@ final class FoundationAIService: @unchecked Sendable {
         #endif
     }
 
-    // MARK: - Echtgerät-Streaming über FoundationModels
+    private func mergeUnique(_ first: [String], _ second: [String]) -> [String] {
+        var result = first
+        for item in second where !result.contains(item) {
+            result.append(item)
+        }
+        return result
+    }
+
+    // MARK: - Echtgerät-Streaming über FoundationModels (inkl. iOS-27-Bildanhänge & OCR-Fallback)
 
     #if !targetEnvironment(simulator) && canImport(FoundationModels)
-    private func executeStream(
+    private func executeStreamWithVisionFallback(
         includedHistory: [ChatMessage],
         instructions: String,
-        prompt: String,
+        formattedPrompt: String,
+        rawPrompt: String,
+        attachments: [ChatAttachment],
+        cgImages: [CGImage],
+        tools: [any Tool],
         creativity: CreativityMode,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
-        let session = makeSession(instructions: instructions, history: includedHistory)
+        if #available(iOS 27.0, *), !cgImages.isEmpty {
+            do {
+                return try await executeMultimodalStream(
+                    includedHistory: includedHistory,
+                    instructions: instructions,
+                    promptText: formattedPrompt,
+                    cgImages: cgImages,
+                    tools: tools,
+                    creativity: creativity,
+                    onToken: onToken
+                )
+            } catch let error where isUnsupportedImageError(error) {
+                // Falls das Gerät/Modell-Variante Bild-Anhänge ablehnt, sauber auf Vision-OCR zurückfallen!
+                let ocrPrompt = PromptAttachmentFormatter.composeUserPrompt(
+                    text: rawPrompt,
+                    attachments: attachments,
+                    includeImageOCRAsText: true
+                )
+                return try await executeTextStream(
+                    includedHistory: includedHistory,
+                    instructions: instructions,
+                    promptText: ocrPrompt,
+                    tools: tools,
+                    creativity: creativity,
+                    onToken: onToken
+                )
+            }
+        }
+
+        return try await executeTextStream(
+            includedHistory: includedHistory,
+            instructions: instructions,
+            promptText: formattedPrompt,
+            tools: tools,
+            creativity: creativity,
+            onToken: onToken
+        )
+    }
+
+    @available(iOS 27.0, *)
+    private func executeMultimodalStream(
+        includedHistory: [ChatMessage],
+        instructions: String,
+        promptText: String,
+        cgImages: [CGImage],
+        tools: [any Tool],
+        creativity: CreativityMode,
+        onToken: @escaping @Sendable @MainActor (String) -> Void
+    ) async throws -> String {
+        let session = makeSession(instructions: instructions, history: includedHistory, tools: tools)
         let options = GenerationOptions(temperature: creativity.temperature)
-        let stream = session.streamResponse(to: prompt, options: options)
+        let stream = session.streamResponse(options: options) {
+            promptText
+            for cgImage in cgImages {
+                Attachment(cgImage)
+            }
+        }
 
         var latestContent = ""
         for try await snapshot in stream {
@@ -308,16 +517,45 @@ final class FoundationAIService: @unchecked Sendable {
         return latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func makeSession(instructions: String, history: [ChatMessage]) -> LanguageModelSession {
+    private func executeTextStream(
+        includedHistory: [ChatMessage],
+        instructions: String,
+        promptText: String,
+        tools: [any Tool],
+        creativity: CreativityMode,
+        onToken: @escaping @Sendable @MainActor (String) -> Void
+    ) async throws -> String {
+        let session = makeSession(instructions: instructions, history: includedHistory, tools: tools)
+        let options = GenerationOptions(temperature: creativity.temperature)
+        let stream = session.streamResponse(to: promptText, options: options)
+
+        var latestContent = ""
+        for try await snapshot in stream {
+            try Task.checkCancellation()
+            latestContent = snapshot.content
+            await onToken(latestContent)
+        }
+        return latestContent.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func makeSession(
+        instructions: String,
+        history: [ChatMessage],
+        tools: [any Tool]
+    ) -> LanguageModelSession {
         guard !history.isEmpty else {
-            return LanguageModelSession(model: .default, instructions: instructions)
+            return LanguageModelSession(model: .default, tools: tools, instructions: instructions)
+        }
+
+        let toolDefs = tools.map { tool in
+            Transcript.ToolDefinition(name: tool.name, description: tool.description, parameters: tool.parameters)
         }
 
         var entries: [Transcript.Entry] = [
             .instructions(
                 Transcript.Instructions(
                     segments: [.text(Transcript.TextSegment(content: instructions))],
-                    toolDefinitions: []
+                    toolDefinitions: toolDefs
                 )
             )
         ]
@@ -325,10 +563,16 @@ final class FoundationAIService: @unchecked Sendable {
         for message in history {
             switch message.role {
             case .user:
+                let historicText = PromptAttachmentFormatter.composeUserPrompt(
+                    text: message.text,
+                    attachments: message.attachments,
+                    includeImageOCRAsText: true,
+                    maxDocumentCharsPerFile: 1200
+                )
                 entries.append(
                     .prompt(
                         Transcript.Prompt(
-                            segments: [.text(Transcript.TextSegment(content: message.text))]
+                            segments: [.text(Transcript.TextSegment(content: historicText))]
                         )
                     )
                 )
@@ -344,7 +588,7 @@ final class FoundationAIService: @unchecked Sendable {
             }
         }
 
-        return LanguageModelSession(model: .default, transcript: Transcript(entries: entries))
+        return LanguageModelSession(model: .default, tools: tools, transcript: Transcript(entries: entries))
     }
 
     private func isContextOverflow(_ error: Error) -> Bool {
@@ -353,6 +597,18 @@ final class FoundationAIService: @unchecked Sendable {
         }
         if let genError = error as? LanguageModelSession.GenerationError {
             if case .exceededContextWindowSize = genError { return true }
+        }
+        return false
+    }
+
+    private func isUnsupportedImageError(_ error: Error) -> Bool {
+        if #available(iOS 27.0, *), let lmError = error as? LanguageModelError {
+            switch lmError {
+            case .unsupportedCapability, .unsupportedTranscriptContent:
+                return true
+            default:
+                return false
+            }
         }
         return false
     }
@@ -400,26 +656,33 @@ final class FoundationAIService: @unchecked Sendable {
 
     #if targetEnvironment(simulator)
     private func streamSimulatorPreview(
+        project: ChatProject?,
         history: [ChatMessage],
         prompt: String,
+        attachments: [ChatAttachment],
+        referencedTitles: [String],
         startedAt: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> StreamReplyOutcome {
+        var extraLines: [String] = []
+        if let project {
+            extraLines.append("- **Aktives Projekt:** „\(project.name)“ (übergeordnete Anweisungen wurden zuerst gelesen).")
+        }
+        if !attachments.isEmpty {
+            let names = attachments.map(\.displayName).joined(separator: ", ")
+            extraLines.append("- **Anhänge erkannt:** \(names)")
+        }
+        if !referencedTitles.isEmpty {
+            extraLines.append("- **Referenzierte Chats:** \(referencedTitles.joined(separator: ", "))")
+        }
+
+        let extraSection = extraLines.isEmpty ? "" : "\n\n" + extraLines.joined(separator: "\n")
         let reply = """
         **Simulator-Vorschau** (im iOS-Simulator stellt Apple kein echtes On-Device-Modell bereit):
 
-        Deine Frage kam an: *„\(prompt)“*
+        Deine Frage kam an: *„\(prompt)“*\(extraSection)
 
-        Auf deinem echten **iPhone** oder **iPhone Duo** antwortet an genau dieser Stelle Apples lokales `SystemLanguageModel` – komplett offline, auch im Flugmodus:
-
-        - **Streaming:** Antworten fließen live Wort für Wort ein.
-        - **Verlauf:** Dieser Chat enthält aktuell \(history.count + 1) Nachrichten im Gedächtnis.
-        - **Formatierung:** Listen, Hervorhebungen und Codeblöcke werden sauber dargestellt:
-
-        ```swift
-        let session = LanguageModelSession(model: .default)
-        let stream = session.streamResponse(to: "Hallo offline!")
-        ```
+        Auf deinem echten **iPhone** oder **iPhone Duo** antwortet hier Apples lokales `SystemLanguageModel` komplett offline – inkl. Spracheingabe, Dokumenten, Bildern und Chat-übergreifender Suche.
         """
 
         let words = reply.split(separator: " ", omittingEmptySubsequences: false)
@@ -429,14 +692,15 @@ final class FoundationAIService: @unchecked Sendable {
             if index > 0 { built.append(" ") }
             built.append(contentsOf: part)
             await onToken(built)
-            try await Task.sleep(for: .milliseconds(22))
+            try await Task.sleep(for: .milliseconds(18))
         }
 
         return StreamReplyOutcome(
             finalText: built,
             trimmedOlderMessagesCount: 0,
             usedContextTokensEstimate: ConversationWindowBuilder.estimateTokens(for: built),
-            durationSeconds: Date().timeIntervalSince(startedAt)
+            durationSeconds: Date().timeIntervalSince(startedAt),
+            referencedChatTitles: referencedTitles
         )
     }
     #endif

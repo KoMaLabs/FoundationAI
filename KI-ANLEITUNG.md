@@ -54,17 +54,17 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
 
 ## 3. Was die App kann (Soll-Zustand)
 
-- **Direkter Offline-Chat:** Live-Streaming von `SystemLanguageModel.default` über `LanguageModelSession`, Vorwärmen (`prewarm`) für schnellere erste Antwort, Abbrechen während der Generierung, Kopieren einzelner Nachrichten und Codeblöcke, letzte Antwort neu generieren.
-- **Mehrere Chats lokal gespeichert:** Automatische Titel aus der ersten Frage, anpinnen, durchsuchen, löschen, als Markdown teilen/exportieren.
-- **Gesprächs-Modi (Presets):**
-  - *Allgemein* (hilfreicher Alltags-Assistent auf Deutsch)
-  - *Kurz & präzise* (knappe, direkte Antworten ohne Fülltext)
-  - *Lernhelfer* (erklärt Themen schrittweise und verständlich)
-  - *Text-Feinschliff* (verbessert, kürzt oder formuliert Texte um)
-  - *Brainstorming* (kreative Ideen und Perspektiven)
-  - Plus optionale **eigene Anweisung** in den Einstellungen.
-- **Kontext-Schutz:** Schätzt die Länge der Unterhaltung; bei vollem Kontextfenster (`contextSizeExceeded` / `exceededContextWindowSize`) kürzt `ConversationWindowBuilder` automatisch ältere Nachrichten, startet die Session sauber neu und informiert den Nutzer dezent.
-- **Modell-Status & Diagnose:** Zeigt live an, ob Apple Intelligence bereit ist, oder erklärt klar, was fehlt (z. B. in *Einstellungen → Apple Intelligence & Siri* aktivieren oder Modell-Download abwarten) – inkl. Sprach-Check (Deutsch), Modellvariante und Kontextgröße (ab iOS 26.4/27).
+- **Direkter Offline-Chat:** Live-Streaming von `SystemLanguageModel.default` über `LanguageModelSession`, Vorwärmen (`prewarm`), Abbrechen während der Generierung, Kopieren einzelner Nachrichten und Codeblöcke, letzte Antwort neu generieren.
+- **Sprechen & Vorlesen (`VoiceService`):** Mikrofon-Knopf im Eingabefeld mit Live-Wellenform und Offline-Spracherkennung (`SFSpeechRecognizer`, `de-DE`), Vorlesen unter jeder KI-Antwort (`AVSpeechSynthesizer`) sowie umschaltbarer Gesprächs-Modus (automatisches Vorlesen).
+- **Dokumente & Bilder (`MediaAttachmentService`, `ImagePlayground`):**
+  - PDFs, Text-, Markdown-, JSON-, CSV-, RTF- und Code-Dateien offline per `PDFKit` einlesen und anhängen.
+  - Fotos aus Mediathek oder Kamera anhängen (nativ multimodal ab iOS 27 über `Attachment(cgImage)` + automatischer `Vision`-OCR-Fallback auf iOS 26).
+  - Bilder offline über Apple **Image Playground** erstellen und per **„In Fotos sichern“** (`PHPhotoLibrary`) oder Teilen herunterladen.
+- **Projekte mit übergeordneten Anweisungen (`ChatProject`, `InstructionComposer`):** Eigene Projekte mit Name, Symbol, Farbakzent, übergeordneten Projekt-Anweisungen (werden garantiert **immer zuerst** gelesen) und optionalen Projekt-Dokumenten.
+- **Chat-übergreifende Referenzen (`CrossChatReferenceResolver`, `SearchOtherChatsTool`):** Andere lokale Chats gezielt im Eingabefeld verknüpfen ODER im Gespräch erwähnen – das lokale Modell kann andere Chats per On-Device-`Tool` (`searchOtherChats`) und automatischer Stichwortsuche nachschlagen.
+- **Linker Slide-Over-Drawer & Split-View (`RootView`, `SidebarView`):** Auf kompakten Bildschirmen per Menü-Knopf oder linkem Rand-Wisch einblendbare Seitenleiste (auf aufgeklapptem Duo ≥ 600 pt, iPad & MacBook als 2-Spalten-`NavigationSplitView`) mit Projekten, nach Datum gruppiertem Chatverlauf, Suche und Status-Fußzeile.
+- **Gesprächs-Modi (Presets):** Allgemein, Kurz & präzise, Lernhelfer, Text-Feinschliff, Brainstorming + optionale globale Zusatz-Anweisung.
+- **Kontext-Schutz & Modell-Diagnose:** Automatische Kürzung bei vollem Kontextfenster (`ConversationWindowBuilder`) + Live-Diagnose in den Einstellungen.
 
 ## 4. Apple-Grenzen (wichtig)
 
@@ -84,8 +84,8 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
   - `Shared/ChatCore.swift` – reine Logik & Datenmodelle **ohne** SwiftUI/UIKit/FoundationModels (damit `Checks/main.swift` blitzschnell ohne Xcode läuft).
   - `App/FoundationAIApp.swift` – App-Einstieg.
   - `App/Design/` – `Theme.swift`, `Components.swift`, `MarkdownTextView.swift`.
-  - `App/Services/` – `FoundationAIService.swift`, `ChatStore.swift`.
-  - `App/Views/` – `RootView.swift`, `ChatView.swift`, `ConversationListView.swift`, `SettingsView.swift`.
+  - `App/Services/` – `FoundationAIService.swift`, `ChatStore.swift`, `VoiceService.swift`, `MediaAttachmentService.swift`.
+  - `App/Views/` – `RootView.swift`, `SidebarView.swift`, `ChatView.swift`, `ProjectEditorView.swift`, `ChatReferencePickerView.swift`, `ImagePreviewSheet.swift`, `CameraPickerView.swift`, `SettingsView.swift`.
   - `Config/` – `Signing.xcconfig`, `Local.xcconfig.example`.
   - `Checks/main.swift` – Schnelltest für `Shared/ChatCore.swift`.
   - `Doku/` – Zusatz-Anleitungen (`ZWEITER-MAC.md`).
