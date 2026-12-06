@@ -232,6 +232,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ermöglicht das Aufnehmen von Fotos, um sie direkt im Offline-Chat analysieren zu lassen.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Wird nur abgefragt, wenn du nach lokalem Wetter oder deinem aktuellen Ort fragst – dein Standort wird nicht gespeichert.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Wird benötigt, damit du Fragen per Sprache an Apples Offline-KI einsprechen kannst.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Ermöglicht das Speichern von erstellten oder angehängten Bildern direkt in deiner Fotos-Mediathek.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Wandelt deine gesprochene Frage direkt auf dem Gerät (offline) in Text um.";
@@ -243,7 +244,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).foundationai";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
@@ -262,6 +263,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ermöglicht das Aufnehmen von Fotos, um sie direkt im Offline-Chat analysieren zu lassen.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Wird nur abgefragt, wenn du nach lokalem Wetter oder deinem aktuellen Ort fragst – dein Standort wird nicht gespeichert.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Wird benötigt, damit du Fragen per Sprache an Apples Offline-KI einsprechen kannst.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Ermöglicht das Speichern von erstellten oder angehängten Bildern direkt in deiner Fotos-Mediathek.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Wandelt deine gesprochene Frage direkt auf dem Gerät (offline) in Text um.";
@@ -273,7 +275,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.2;
+				MARKETING_VERSION = 2.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).foundationai";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;

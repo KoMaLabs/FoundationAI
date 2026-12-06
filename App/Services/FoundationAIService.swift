@@ -363,8 +363,8 @@ final class FoundationAIService: @unchecked Sendable {
             }
         }
 
-        // 2. Automatische Live-Websuche (wenn online & Modus .always ODER .auto + aktuelle Frage erkannt)
-        let webIntent = WebSearchHeuristics.detectIntent(for: prompt)
+        // 2. Automatische Live-Websuche (inkl. Mehr-Satz-/Folgefragen-Kontext wie „Okay, ich bin in Dresden“!)
+        let webIntent = WebSearchHeuristics.detectIntent(for: prompt, recentHistory: history)
         let shouldPrefetchWeb = isOnline && (
             webSearchMode == .always || (webSearchMode == .auto && webIntent != .none)
         )
@@ -379,6 +379,12 @@ final class FoundationAIService: @unchecked Sendable {
                 prefetchedWebSummary = result.summaryText
             }
             prefetchedSources = result.sources
+        } else if !isOnline && webIntent == .currentLocation {
+            // Reiner GPS-Standort geht sogar im Flugmodus lokal über CoreLocation!
+            let result = await WebSearchService.shared.resolve(intent: .currentLocation, fallbackPrompt: prompt)
+            if !result.summaryText.isEmpty {
+                prefetchedWebSummary = result.summaryText
+            }
         }
 
         await onPhaseChange(.thinking)
@@ -423,11 +429,23 @@ final class FoundationAIService: @unchecked Sendable {
         }
         let useNativeVision = diag.supportsNativeVision && !loadedCGImages.isEmpty
 
-        let formattedPrompt = PromptAttachmentFormatter.composeUserPrompt(
+        var formattedPrompt = PromptAttachmentFormatter.composeUserPrompt(
             text: prompt,
             attachments: attachments,
             includeImageOCRAsText: !useNativeVision
         )
+
+        // Live-Web-/Wetterdaten direkt neben die aktuelle Frage stellen, damit das kompakte
+        // On-Device-Modell die exakten Messwerte übernimmt und niemals Zahlen halluziniert.
+        if let liveSummary = prefetchedWebSummary, !liveSummary.isEmpty {
+            formattedPrompt = """
+            [Frisch abgerufene Live-Daten – nutze EXAKT diese Werte und erfinde nichts dazu:]
+            \(liveSummary)
+
+            Aktuelle Nachricht des Nutzers:
+            \(formattedPrompt)
+            """
+        }
 
         let tokenLimit = max(2048, diag.contextTokenLimit)
         let initialPlan = ConversationWindowBuilder.buildWindow(

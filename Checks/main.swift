@@ -22,7 +22,8 @@ check(AssistantPreset.byID("unbekannt").id == AssistantPreset.general.id, "Unbek
 check(AssistantPreset.all.allSatisfy { $0.starters.count == 4 }, "Jedes Preset hat 4 Starter-Prompts")
 
 let defaultPrefs = ChatPreferences()
-check(defaultPrefs.effectiveInstructions(for: "general") == AssistantPreset.general.systemInstructions, "Ohne eigene Anweisung gilt Basis-Prompt")
+let baseComposed = defaultPrefs.effectiveInstructions(for: "general")
+check(baseComposed.contains(AssistantPreset.general.systemInstructions) && baseComposed.contains("Erfinde NIEMALS"), "Ohne eigene Anweisung gilt Basis-Prompt inkl. Ehrlichkeits-Regel")
 let customPrefs = ChatPreferences(customInstructions: "Antworte per Du und besonders knapp.")
 check(customPrefs.effectiveInstructions(for: "general").contains("Antworte per Du"), "Eigene Anweisung wird sauber angehängt")
 check(CreativityMode.precise.temperature < CreativityMode.balanced.temperature, "Kreativität: Präzise < Ausgewogen")
@@ -191,6 +192,28 @@ if case .liveSearch(let q) = WebSearchHeuristics.detectIntent(for: "Wer hat gest
     check(false, "Sportergebnis gestern wurde nicht als Live-Websuche erkannt")
 }
 check(WebSearchHeuristics.detectIntent(for: "Erkläre mir eine Wärmepumpe in 3 Sätzen.") == .none, "Zeitlose Wissensfrage bleibt rein lokal")
+
+// Multi-Turn Wetter-Folgefragen (exakter Fall aus Konrads iPhone-Duo-Test!)
+let weatherHistory: [ChatMessage] = [
+    ChatMessage(role: .user, text: "Wie ist das Wetter?"),
+    ChatMessage(role: .assistant, text: "Kannst du mir bitte sagen, in welcher Stadt du dich befindest? Dann kann ich dir das aktuelle Wetter abrufen.")
+]
+check(
+    WebSearchHeuristics.detectIntent(for: "Okay, ich bin gerade in Dresden", recentHistory: weatherHistory) == .weather(location: "Dresden"),
+    "Folge-Nachricht „Okay, ich bin gerade in Dresden“ löst echte Wetterabfrage für Dresden aus"
+)
+check(
+    WebSearchHeuristics.detectIntent(for: "Dresden", recentHistory: weatherHistory) == .weather(location: "Dresden"),
+    "Kurze Orts-Antwort „Dresden“ löst Wetterabfrage für Dresden aus"
+)
+check(
+    WebSearchHeuristics.detectIntent(for: "Kannst du das automatisch erkennen?", recentHistory: weatherHistory) == .weather(location: nil),
+    "Frage nach automatischer Standorterkennung im Wetter-Kontext löst GPS-Wetter aus"
+)
+check(
+    WebSearchHeuristics.detectIntent(for: "Wo bin ich gerade?") == .currentLocation,
+    "Reine Standortfrage wird erkannt"
+)
 
 let sampleSources = [
     WebSource(title: "Wetter in Dresden", urlString: "https://open-meteo.com/", publisher: "Open-Meteo", snippet: "6 °C, leicht bewölkt")

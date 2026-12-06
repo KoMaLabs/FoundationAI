@@ -2,10 +2,11 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.2 – Minimalistisches Liquid-Glass-Redesign & Diktat/Vorlesen repariert)
+## Übergabe (Stand 2026-12-06, Version 2.3 – Liquid Glass + GPS-Wetter + Multi-Turn-Websuche)
 
 **Wo wir stehen:**
-- **Version 2.2** setzt Konrads erstes Echtgeräte-Feedback komplett um: minimalistisches, luftiges **Apple-Liquid-Glass-Design** (`.glassEffect()`, `GlassEffectContainer`), keine Status-Bubbles über dem Chat, kein KI-Dashboard-Ballast, schwebender Liquid-Glass-Drawer links mit großzügigen 48–52 pt Zeilen, kein doppelter Senden-Knopf, reparierte kontinuierliche Mehr-Satz-Spracheingabe (`SpeechTranscriptAccumulator` + `.dictation`), kein ungewolltes Auto-Vorlesen mehr, große Stopp-Pille & bestmögliche deutsche Vorlese-Stimme.
+- **Version 2.3** behebt Konrads Wetter-/Standort-Bug komplett: echter GPS-Standort (`LocationService` + `MKReverseGeocodingRequest`), Open-Meteo inkl. Bewölkung (`cloud_cover`) & Tag/Nacht (`is_day`), Multi-Turn-Erkennung für Folge-Antworten wie „Okay, ich bin gerade in Dresden“ und direkter Anti-Halluzinations-Schutz (Live-Daten direkt im Prompt + Open-Meteo-Quellen-Chip).
+- **Version 2.2** brachte das minimalistische Apple-Liquid-Glass-Redesign, schwebenden linken Glass-Drawer, repariertes Mehr-Satz-Diktat und sauberes Vorlesen.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -25,6 +26,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.3** Echter GPS-Standort (`LocationService` + `MKReverseGeocodingRequest`), direktes GPS-Wetter inkl. Bewölkung & Tag/Nacht (`Open-Meteo`), Multi-Turn-Folgefragen-Erkennung („Okay, ich bin gerade in Dresden“) & direkter Anti-Halluzinations-Schutz (Konrad, 2026-12-06).
 - **2.2** Minimalistisches Apple-Liquid-Glass-Redesign (`.glassEffect()`, schwebender linker Glass-Drawer, großzügige Treffflächen, alle Status-Bubbles & KI-Ballast entfernt), doppelter Senden-Knopf entfernt, kontinuierliches Mehr-Satz-Diktat repariert (`SpeechTranscriptAccumulator`, `.dictation`), ungewolltes Auto-Vorlesen abgeschaltet, Stopp-Pille & bestmögliche deutsche Stimme (Konrad, 2026-12-06).
 - **2.1** Automatische Live-Internetsuche mit Globus-Schalter (*Auto-Web / Immer suchen / Strikt Offline*), `NetworkMonitor`, `WebSearchService` (Open-Meteo Wetter, Google News RSS DE, Wikipedia DE, DuckDuckGo – ohne API-Key), natives On-Device-`WebSearchTool`, Live-Suchindikator & klickbare Web-Quellen-Chips (Konrad, 2026-12-06).
 - **2.0** Großes Pro-Upgrade: Offline-Einsprechen (`VoiceService`) & Vorlesen/Gesprächs-Modus, Dokument-Import (`PDFKit`) & Bild-Analyse (iOS-27-Multimodal + Vision-OCR), Offline-Bilderstellung (`ImagePlayground`) & Download in Fotos (`PHPhotoLibrary`), Projekte mit übergeordneten Anweisungen & Projekt-Dokumenten (`ChatProject`, `ProjectEditorView`), Chat-übergreifende Referenzen (`CrossChatReferenceResolver`, `SearchOtherChatsTool`, `ChatReferencePickerView`), linker Slide-Over-Drawer (`RootView`, `SidebarView`) & schwebender Pro-Composer (Konrad, 2026-12-06).

@@ -33,11 +33,51 @@ final class WebSearchService: Sendable {
                 let weather = await fetchWeather(for: location)
                 if !weather.isEmpty { return weather }
             }
-            // Falls kein Ort genannt wurde: Modell freundlich darauf hinweisen, nach der Stadt zu fragen.
+
+            // Kein Ortsname genannt → automatisch aktuellen GPS-Standort abrufen!
+            let gpsResult = await LocationService.shared.fetchCurrentLocation()
+            switch gpsResult {
+            case .resolved(let loc):
+                let weather = await fetchWeather(
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                    placeLabel: loc.cityName ?? "deinem aktuellen Standort"
+                )
+                if !weather.isEmpty { return weather }
+            case .denied:
+                return WebSearchResult(
+                    summaryText: "Standortzugriff ist für FoundationAI in den iOS-Einstellungen ausgeschaltet und es wurde keine Stadt genannt. Sag dem Nutzer freundlich, dass er entweder den Standortzugriff unter Einstellungen → Datenschutz → Ortungsdienste erlauben oder kurz seine Stadt nennen kann (erfinde KEINE Wetterdaten).",
+                    sources: []
+                )
+            case .unavailable:
+                break
+            }
+
             return WebSearchResult(
-                summaryText: "Wetter-Abfrage ohne Ortsnamen: Der Nutzer hat keine Stadt genannt. Frag kurz und freundlich nach dem gewünschten Ort (z. B. Dresden, Berlin oder München), damit du das aktuelle Wetter abrufen kannst.",
+                summaryText: "Der aktuelle Standort konnte gerade nicht ermittelt werden und es wurde keine Stadt genannt. Frag kurz nach der Stadt (erfinde KEINE Wetterdaten).",
                 sources: []
             )
+
+        case .currentLocation:
+            let gpsResult = await LocationService.shared.fetchCurrentLocation()
+            switch gpsResult {
+            case .resolved(let loc):
+                let city = loc.cityName ?? String(format: "%.3f, %.3f", loc.latitude, loc.longitude)
+                return WebSearchResult(
+                    summaryText: "Aktueller GPS-Standort des Nutzers: \(city) (Koordinaten: \(String(format: "%.4f", loc.latitude)), \(String(format: "%.4f", loc.longitude))).",
+                    sources: []
+                )
+            case .denied:
+                return WebSearchResult(
+                    summaryText: "Standortzugriff wurde nicht erlaubt. Erkläre kurz, wie man ihn in den iOS-Einstellungen für FoundationAI einschaltet.",
+                    sources: []
+                )
+            case .unavailable:
+                return WebSearchResult(
+                    summaryText: "Der GPS-Standort konnte gerade nicht ermittelt werden.",
+                    sources: []
+                )
+            }
 
         case .liveSearch(let query):
             return await searchWeb(query: query)
@@ -47,7 +87,7 @@ final class WebSearchService: Sendable {
         }
     }
 
-    // MARK: - 1. Live-Wetter über Open-Meteo (kostenlos, ohne Key)
+    // MARK: - 1. Live-Wetter über Open-Meteo (kostenlos, ohne Key, per Stadtname ODER GPS)
 
     func fetchWeather(for cityName: String) async -> WebSearchResult {
         guard let encodedCity = cityName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
@@ -60,33 +100,56 @@ final class WebSearchService: Sendable {
             let geo = try JSONDecoder().decode(OpenMeteoGeocodingResponse.self, from: geoData)
             guard let place = geo.results?.first else {
                 return WebSearchResult(
-                    summaryText: "Für den Ort „\(cityName)“ wurden keine Wetterdaten gefunden.",
+                    summaryText: "Für den Ort „\(cityName)“ wurden keine Wetterdaten gefunden. Erfinde keine eigenen Werte.",
                     sources: []
                 )
             }
-
-            let forecastURLString = "https://api.open-meteo.com/v1/forecast?latitude=\(place.latitude)&longitude=\(place.longitude)&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=3"
-            guard let forecastURL = URL(string: forecastURLString) else {
-                return WebSearchResult(summaryText: "", sources: [])
-            }
-
-            let (weatherData, _) = try await session.data(from: forecastURL)
-            let forecast = try JSONDecoder().decode(OpenMeteoForecastResponse.self, from: weatherData)
 
             let placeLabel = [place.name, place.admin1, place.country]
                 .compactMap { $0 }
                 .filter { !$0.isEmpty }
                 .joined(separator: ", ")
 
-            var lines: [String] = ["Aktuelles Live-Wetter für \(placeLabel):"]
+            return await fetchWeather(
+                latitude: place.latitude,
+                longitude: place.longitude,
+                placeLabel: placeLabel,
+                shortTitle: place.name
+            )
+        } catch {
+            return WebSearchResult(summaryText: "", sources: [])
+        }
+    }
+
+    func fetchWeather(
+        latitude: Double,
+        longitude: Double,
+        placeLabel: String,
+        shortTitle: String? = nil
+    ) async -> WebSearchResult {
+        let forecastURLString = "https://api.open-meteo.com/v1/forecast?latitude=\(latitude)&longitude=\(longitude)&current=temperature_2m,apparent_temperature,weather_code,cloud_cover,is_day,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=3"
+        guard let forecastURL = URL(string: forecastURLString) else {
+            return WebSearchResult(summaryText: "", sources: [])
+        }
+
+        do {
+            let (weatherData, _) = try await session.data(from: forecastURL)
+            let forecast = try JSONDecoder().decode(OpenMeteoForecastResponse.self, from: weatherData)
+
+            var lines: [String] = ["VERIFIZIERTES LIVE-WETTER (Open-Meteo) für \(placeLabel):"]
             if let current = forecast.current {
-                let condition = Self.wmoDescription(current.weather_code)
+                let isDay = (current.is_day ?? 1) == 1
+                let condition = Self.wmoDescription(current.weather_code, isDay: isDay)
+                let cloudText = current.cloud_cover.map { ", Bewölkung \($0) %" } ?? ""
+                let daylightText = isDay ? "Tag" : "Nacht / nach Sonnenuntergang"
                 lines.append(
                     String(
-                        format: "- Jetzt: %.1f °C (gefühlt %.1f °C), %@, Wind %.0f km/h, Niederschlag %.1f mm",
+                        format: "- Aktuell (%@): %.1f °C (gefühlt %.1f °C), %@%@, Wind %.0f km/h, Niederschlag %.1f mm",
+                        daylightText,
                         current.temperature_2m,
                         current.apparent_temperature,
                         condition,
+                        cloudText,
                         current.wind_speed_10m,
                         current.precipitation
                     )
@@ -97,13 +160,13 @@ final class WebSearchService: Sendable {
                 let count = min(daily.time.count, daily.temperature_2m_max.count, daily.temperature_2m_min.count)
                 for i in 0..<min(3, count) {
                     let dayLabel = i == 0 ? "Heute" : (i == 1 ? "Morgen" : "Übermorgen")
-                    let codeText = i < daily.weather_code.count ? Self.wmoDescription(daily.weather_code[i]) : ""
+                    let codeText = i < daily.weather_code.count ? Self.wmoDescription(daily.weather_code[i], isDay: true) : ""
                     let rainText = i < daily.precipitation_probability_max.count
                         ? ", Regenrisiko \(daily.precipitation_probability_max[i]) %"
                         : ""
                     lines.append(
                         String(
-                            format: "- %@ (%@): %.0f °C bis %.0f °C, %@%@",
+                            format: "- %@ (%@): Tiefstwert %.0f °C, Höchstwert %.0f °C, %@%@",
                             dayLabel,
                             daily.time[i],
                             daily.temperature_2m_min[i],
@@ -116,8 +179,9 @@ final class WebSearchService: Sendable {
             }
 
             let summary = lines.joined(separator: "\n")
+            let titleName = shortTitle ?? placeLabel
             let source = WebSource(
-                title: "Wetter in \(place.name)",
+                title: "Wetter in \(titleName)",
                 urlString: "https://open-meteo.com/",
                 publisher: "Open-Meteo",
                 snippet: lines.dropFirst().joined(separator: " | ")
@@ -280,12 +344,12 @@ final class WebSearchService: Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func wmoDescription(_ code: Int) -> String {
+    private static func wmoDescription(_ code: Int, isDay: Bool) -> String {
         switch code {
-        case 0: "Klar / Sonnig"
-        case 1: "Überwiegend klar"
+        case 0: isDay ? "Sonnig / Klar" : "Klarer Nachthimmel"
+        case 1: isDay ? "Überwiegend sonnig" : "Überwiegend klar"
         case 2: "Teilweise bewölkt"
-        case 3: "Bedeckt"
+        case 3: "Stark bewölkt / Bedeckt"
         case 45, 48: "Nebel"
         case 51, 53, 55: "Nieselregen"
         case 56, 57: "Gefrierender Nieselregen"
@@ -319,6 +383,8 @@ private struct OpenMeteoForecastResponse: Decodable {
         let temperature_2m: Double
         let apparent_temperature: Double
         let weather_code: Int
+        let cloud_cover: Int?
+        let is_day: Int?
         let wind_speed_10m: Double
         let precipitation: Double
     }

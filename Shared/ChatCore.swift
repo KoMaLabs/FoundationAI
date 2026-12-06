@@ -192,6 +192,7 @@ public struct WebSource: Identifiable, Codable, Sendable, Equatable {
 public enum WebSearchIntent: Equatable, Sendable {
     case none
     case weather(location: String?)
+    case currentLocation
     case liveSearch(query: String)
 }
 
@@ -199,7 +200,16 @@ public enum WebSearchHeuristics {
     private static let weatherKeywords: [String] = [
         "wetter", "temperatur", "wie warm", "wie kalt", "regnet es", "schneit es",
         "regenwahrscheinlichkeit", "sonnenschein", "wetterbericht", "wettervorhersage",
-        "grad in ", "grad draußen", "vorhersage"
+        "grad in ", "grad draußen", "grad draussen", "vorhersage", "bewölkt"
+    ]
+
+    private static let locationKeywords: [String] = [
+        "wo bin ich", "mein standort", "meinen standort", "welche stadt bin ich",
+        "welcher ort bin ich", "standort erkennen", "automatisch erkennen"
+    ]
+
+    private static let weatherAssistantPromptCues: [String] = [
+        "welcher stadt", "welchen ort", "wo befindest du dich", "deine stadt", "deinen ort", "gewünschten ort"
     ]
 
     private static let liveKeywords: [String] = [
@@ -216,20 +226,69 @@ public enum WebSearchHeuristics {
         "im internet", "google mal", "such mal", "recherchiere", "schau nach"
     ]
 
-    public static func detectIntent(for prompt: String) -> WebSearchIntent {
+    public static func detectIntent(for prompt: String, recentHistory: [ChatMessage] = []) -> WebSearchIntent {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .none }
         let lower = trimmed.lowercased()
 
+        // 1. Direkte Wetterfrage
         if weatherKeywords.contains(where: lower.contains) {
             return .weather(location: extractWeatherLocation(from: trimmed))
         }
 
+        // 2. Folge-Nachricht in einer laufenden Wetter-Unterhaltung
+        //    (z. B. vorher: „Wie ist das Wetter?“ -> jetzt: „Okay, ich bin gerade in Dresden“ oder „Kannst du das automatisch erkennen?“)
+        let tail = Array(recentHistory.suffix(4))
+        let recentWasWeather = tail.contains { msg in
+            let l = msg.text.lowercased()
+            return weatherKeywords.contains(where: l.contains)
+                || (msg.role == .assistant && weatherAssistantPromptCues.contains(where: l.contains))
+        }
+
+        if recentWasWeather {
+            if let extractedCity = extractWeatherLocation(from: trimmed) {
+                return .weather(location: extractedCity)
+            }
+            if locationKeywords.contains(where: lower.contains) {
+                return .weather(location: nil)
+            }
+            // Kurze direkte Orts-Antwort wie „Dresden“ oder „Bad Schandau“
+            if let bareCity = extractBareCityReply(from: trimmed) {
+                return .weather(location: bareCity)
+            }
+        }
+
+        // 3. Reine Standortfrage
+        if locationKeywords.contains(where: lower.contains) {
+            return .currentLocation
+        }
+
+        // 4. Allgemeine tagesaktuelle Live-Websuche
         if liveKeywords.contains(where: lower.contains) {
             return .liveSearch(query: cleanSearchQuery(from: trimmed))
         }
 
         return .none
+    }
+
+    private static func extractBareCityReply(from prompt: String) -> String? {
+        let cleaned = prompt
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\"'"))
+        let words = cleaned.split(whereSeparator: \.isWhitespace)
+        guard (1...3).contains(words.count), cleaned.count >= 2, cleaned.count <= 40 else {
+            return nil
+        }
+        let nonCities: Set<String> = [
+            "ja", "nein", "okay", "ok", "danke", "egal", "weiter", "nochmal", "warum", "wieso", "hallo", "hi"
+        ]
+        if words.count == 1 && nonCities.contains(cleaned.lowercased()) {
+            return nil
+        }
+        // Keine Frage mit Verb wie „wie spät“
+        if prompt.contains("?") {
+            return nil
+        }
+        return cleaned
     }
 
     public static func extractWeatherLocation(from prompt: String) -> String? {
@@ -810,10 +869,14 @@ public enum InstructionComposer {
         if let webContext = webContext?.trimmingCharacters(in: .whitespacesAndNewlines), !webContext.isEmpty {
             sections.append(
                 """
-                === AKTUELLE LIVE-INFORMATIONEN AUS DEM INTERNET ===
-                Stütze deine Antwort auf diese frisch abgerufenen Fakten. Erfinde keine zusätzlichen Zahlen oder Ergebnisse, die hier nicht stehen:
+                === VERIFIZIERTE LIVE-DATEN AUS DEM INTERNET ===
+                WICHTIG: Übernimm Temperaturen, Wetterbedingungen, Zahlen und Fakten EXAKT aus diesen Live-Daten. Erfinde niemals eigene Werte und widersprich diesen Daten nicht:
                 \(webContext)
                 """
+            )
+        } else {
+            sections.append(
+                "Ehrlichkeits-Regel: Erfinde NIEMALS aktuelle Temperaturen, Wetterbedingungen, Sportergebnisse, Börsenkurse oder Tagesnachrichten aus dem Gedächtnis. Wenn dir keine Live-Daten vorliegen, sag das klar und knapp."
             )
         }
 
