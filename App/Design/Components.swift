@@ -1,16 +1,41 @@
 import SwiftUI
 import UIKit
 
-/// Vollflächiger Hintergrund (auch hinter dem iPhone-Duo-Seitenstreifen).
+/// Ruhiger, lebendiger Hintergrund mit feiner Tiefe, auf dem Apples Liquid Glass natürlich schimmert
+/// (auch vollflächig hinter dem iPhone-Duo-Seitenstreifen).
 struct AppGround: View {
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        LinearGradient(
-            colors: [theme.groundTop, theme.groundBottom],
-            startPoint: .top,
-            endPoint: .bottom
-        )
+        ZStack {
+            LinearGradient(
+                colors: [theme.groundTop, theme.groundBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            // Sehr dezentes, ruhiges Umgebungslicht für echte Liquid-Glass-Tiefe
+            RadialGradient(
+                colors: [
+                    theme.accent.opacity(colorScheme == .dark ? 0.11 : 0.065),
+                    Color.clear
+                ],
+                center: .topTrailing,
+                startRadius: 20,
+                endRadius: 420
+            )
+
+            RadialGradient(
+                colors: [
+                    theme.ok.opacity(colorScheme == .dark ? 0.06 : 0.045),
+                    Color.clear
+                ],
+                center: .bottomLeading,
+                startRadius: 10,
+                endRadius: 360
+            )
+        }
         .ignoresSafeArea()
     }
 }
@@ -28,10 +53,10 @@ struct AppCard<Content: View>: View {
     var body: some View {
         content()
             .padding(padding)
-            .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(theme.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(theme.border.opacity(0.6), lineWidth: 0.75)
             )
     }
 }
@@ -75,8 +100,8 @@ struct StatusPill: View {
                 .lineLimit(1)
         }
         .foregroundStyle(foreground)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
         .background(background, in: Capsule())
     }
 }
@@ -86,15 +111,14 @@ struct SectionHeading: View {
     let title: String
 
     var body: some View {
-        Text(title.uppercased())
-            .font(.caption.weight(.semibold))
-            .tracking(0.8)
+        Text(title)
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(theme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Ruhig pulsierendes Symbol, solange das On-Device-Modell nachdenkt oder kurz im Web nachschlägt.
+/// Minimalistische, ruhige Puls-Anzeige beim Nachdenken oder kurzen Nachschlagen im Web.
 struct ThinkingOrb: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -103,23 +127,19 @@ struct ThinkingOrb: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(theme.accentSoft)
-                    .frame(width: 24, height: 24)
-                    .scaleEffect(pulse ? 1.18 : 0.88)
-                    .opacity(pulse ? 0.55 : 0.95)
-                Image(systemName: isSearchingWeb ? "globe" : "sparkles")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(theme.accent)
-            }
-            Text(isSearchingWeb ? "Sucht kurz im Internet…" : "Denkt lokal auf deinem Gerät…")
+            Circle()
+                .fill(theme.accent)
+                .frame(width: 9, height: 9)
+                .scaleEffect(pulse ? 1.35 : 0.75)
+                .opacity(pulse ? 0.95 : 0.35)
+
+            Text(isSearchingWeb ? "Schlägt kurz im Web nach…" : "Denkt nach…")
                 .font(.subheadline)
                 .foregroundStyle(theme.secondaryText)
         }
         .onAppear {
             guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 0.85).repeatForever(autoreverses: true)) {
                 pulse = true
             }
         }

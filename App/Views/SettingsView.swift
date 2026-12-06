@@ -70,6 +70,10 @@ struct SettingsView: View {
                             value: store.voice.supportsOfflineDictation ? "Bereit (Deutsch)" : "System-Diktat"
                         )
                         DiagnosticRow(
+                            label: "Vorlese-Stimme",
+                            value: store.voice.activeVoiceDisplayName
+                        )
+                        DiagnosticRow(
                             label: "Kontextfenster",
                             value: store.diagnostics.contextTokenLimit > 0
                                 ? "~\(store.diagnostics.contextTokenLimit) Tokens"
@@ -135,6 +139,11 @@ struct SettingsView: View {
                     ))
                     .tint(theme.accent)
                     .listRowBackground(theme.card)
+
+                    Text("Tipp für natürlichere Vorlese-Stimmen: iOS Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch (Erweitert / Premium laden).")
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
+                        .listRowBackground(theme.card)
 
                     Picker("Standard-Modus", selection: Binding(
                         get: { store.preferences.defaultPresetID },

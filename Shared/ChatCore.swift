@@ -1309,6 +1309,90 @@ public enum ConversationMarkdownExporter {
     }
 }
 
+// MARK: - Kontinuierliches Diktat (verhindert Satz-Verlust bei iOS-Segment-Resets)
+
+/// Führt laufende Spracherkennungs-Segmente von Apples `SFSpeechRecognizer` verlustfrei zusammen.
+/// Hintergrund: Auf iOS setzt `bestTranscription.formattedString` nach Sprechpausen häufig auf den
+/// neuen Satz zurück. Dieser Akkumulator erkennt solche Resets und sichert vorherige Sätze sauber.
+public struct SpeechTranscriptAccumulator: Sendable, Equatable {
+    private var committedPrefix: String
+    private var activeSegment: String = ""
+
+    public init(initialDraft: String = "") {
+        self.committedPrefix = initialDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public mutating func ingest(partial: String, isFinal: Bool) -> String {
+        let trimmed = partial.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return fullText
+        }
+
+        if !activeSegment.isEmpty && looksLikeSegmentReset(previous: activeSegment, incoming: trimmed) {
+            commitActiveSegment()
+        }
+
+        activeSegment = trimmed
+
+        if isFinal {
+            commitActiveSegment()
+        }
+
+        return fullText
+    }
+
+    public mutating func commitActiveSegment() {
+        let seg = activeSegment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !seg.isEmpty else {
+            activeSegment = ""
+            return
+        }
+        if committedPrefix.isEmpty {
+            committedPrefix = seg
+        } else {
+            committedPrefix += " " + seg
+        }
+        activeSegment = ""
+    }
+
+    public var fullText: String {
+        let seg = activeSegment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if committedPrefix.isEmpty { return seg }
+        if seg.isEmpty { return committedPrefix }
+        return committedPrefix + " " + seg
+    }
+
+    private func looksLikeSegmentReset(previous: String, incoming: String) -> Bool {
+        let prevLower = previous.lowercased()
+        let nextLower = incoming.lowercased()
+
+        // Wenn der neue Text den alten Text einfach fortsetzt (gleicher Anfang), ist es KEIN Reset.
+        let prevWords = prevLower.split(whereSeparator: \.isWhitespace)
+        let nextWords = nextLower.split(whereSeparator: \.isWhitespace)
+        if let firstPrev = prevWords.first, let firstNext = nextWords.first, firstPrev == firstNext {
+            return false
+        }
+        if nextLower.hasPrefix(String(prevLower.prefix(min(12, prevLower.count)))) {
+            return false
+        }
+
+        // Wenn der vorherige Satz bereits mehrere Wörter hatte und der neue Text deutlich kürzer ist
+        // oder mit völlig anderen Wörtern startet → iOS hat ein neues Segment begonnen!
+        if prevWords.count >= 2 && incoming.count + 4 < previous.count {
+            return true
+        }
+        if prevWords.count >= 3 && !prevLower.contains(nextLower) && !nextLower.contains(prevLower) {
+            // Prüfe Wort-Überlappung: Wenn fast kein gemeinsames Anfangswort existiert, ist es ein neuer Satz.
+            let prevSet = Set(prevWords.prefix(3))
+            let nextSet = Set(nextWords.prefix(3))
+            if prevSet.isDisjoint(with: nextSet) {
+                return true
+            }
+        }
+        return false
+    }
+}
+
 // MARK: - Markdown-Block-Parser
 
 public enum MarkdownBlock: Equatable, Sendable {

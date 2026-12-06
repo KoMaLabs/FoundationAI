@@ -365,7 +365,8 @@ final class ChatStore {
             explicitReferencedChats: referencedConvos,
             presetID: conversations[idx].presetID,
             project: project(for: conversations[idx].projectID),
-            autoSpeakReply: spokenInput || preferences.autoSpeakVoiceReplies
+            // Niemals ungefragt vorlesen – nur wenn der Nutzer Auto-Vorlesen bewusst aktiviert hat!
+            autoSpeakReply: preferences.autoSpeakVoiceReplies
         )
     }
 

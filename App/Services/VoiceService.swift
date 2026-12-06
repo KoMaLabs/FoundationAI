@@ -3,7 +3,8 @@ import Foundation
 import Observation
 import Speech
 
-/// Offline-Spracheingabe (Einsprechen per SFSpeechRecognizer) und Sprachausgabe (Vorlesen per AVSpeechSynthesizer).
+/// Zuverlässige, kontinuierliche Offline-Spracheingabe (mehrere Sätze ohne Abbruch)
+/// und natürliche deutsche Sprachausgabe (höchste installierte Stimmenqualität, niemals ungewollt).
 @MainActor
 @Observable
 final class VoiceService: NSObject {
@@ -22,6 +23,11 @@ final class VoiceService: NSObject {
     private var recognitionTask: SFSpeechRecognitionTask?
     private let synthesizer = AVSpeechSynthesizer()
 
+    private var accumulator = SpeechTranscriptAccumulator()
+    private var onTranscriptUpdate: (@MainActor (String) -> Void)?
+    private var isStoppingIntentionally = false
+    private var sessionToken = UUID()
+
     override init() {
         super.init()
         synthesizer.delegate = self
@@ -31,9 +37,20 @@ final class VoiceService: NSObject {
         speechRecognizer?.supportsOnDeviceRecognition ?? false
     }
 
-    // MARK: - Einsprechen (Speech-to-Text, bevorzugt 100 % lokal auf dem Gerät)
+    var activeVoiceDisplayName: String {
+        guard let voice = Self.bestGermanVoice() else { return "Standard (Deutsch)" }
+        let qualityLabel: String
+        switch voice.quality {
+        case .premium: qualityLabel = "Premium"
+        case .enhanced: qualityLabel = "Erweitert"
+        default: qualityLabel = "Standard"
+        }
+        return "\(voice.name) (\(qualityLabel))"
+    }
 
-    func startRecording(onUpdate: @escaping @MainActor (String) -> Void) async {
+    // MARK: - Kontinuierliches Einsprechen (Speech-to-Text)
+
+    func startRecording(initialDraft: String = "", onUpdate: @escaping @MainActor (String) -> Void) async {
         stopSpeaking()
         errorMessage = nil
 
@@ -54,74 +71,108 @@ final class VoiceService: NSObject {
             return
         }
 
-        stopRecordingInternal()
+        stopRecordingInternal(clearCallback: false)
+
+        accumulator = SpeechTranscriptAccumulator(initialDraft: initialDraft)
+        onTranscriptUpdate = onUpdate
+        isStoppingIntentionally = false
+        sessionToken = UUID()
 
         do {
             let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+            try audioSession.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker])
             try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-            request.addsPunctuation = true
-            if recognizer.supportsOnDeviceRecognition {
-                request.requiresOnDeviceRecognition = true
-            }
-            self.recognitionRequest = request
 
             let inputNode = audioEngine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)
             inputNode.removeTap(onBus: 0)
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-                request.append(buffer)
                 let level = Self.computeNormalizedLevel(from: buffer)
                 Task { @MainActor [weak self] in
-                    self?.audioLevel = level
+                    guard let self, self.isRecording else { return }
+                    self.recognitionRequest?.append(buffer)
+                    self.audioLevel = level
                 }
             }
 
             audioEngine.prepare()
             try audioEngine.start()
 
-            liveTranscript = ""
             isRecording = true
-
-            recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if let result {
-                        let text = result.bestTranscription.formattedString
-                        self.liveTranscript = text
-                        onUpdate(text)
-                        if result.isFinal {
-                            self.stopRecordingInternal()
-                        }
-                    }
-                    if let error {
-                        // Bei manuellem Stopp keine rote Fehlermeldung anzeigen.
-                        if self.isRecording {
-                            let nsError = error as NSError
-                            if nsError.code != 216 && nsError.code != 203 {
-                                self.errorMessage = "Spracherkennung beendet: \(error.localizedDescription)"
-                            }
-                            self.stopRecordingInternal()
-                        }
-                    }
-                }
-            }
+            liveTranscript = accumulator.fullText
+            beginRecognitionSegment(with: recognizer, token: sessionToken)
         } catch {
             errorMessage = "Mikrofon konnte nicht gestartet werden: \(error.localizedDescription)"
-            stopRecordingInternal()
+            stopRecordingInternal(clearCallback: true)
         }
     }
 
+    /// Startet ein Erkennungs-Segment (und startet nach kurzen Sprechpausen nahtlos das nächste,
+    /// ohne die Audio-Aufnahme zu unterbrechen oder frühere Sätze zu verlieren).
+    private func beginRecognitionSegment(with recognizer: SFSpeechRecognizer, token: UUID) {
+        guard isRecording, !isStoppingIntentionally, token == sessionToken else { return }
+
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.taskHint = .dictation
+        request.addsPunctuation = true
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
+        self.recognitionRequest = request
+
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRecording, !self.isStoppingIntentionally, token == self.sessionToken else {
+                    return
+                }
+
+                if let result {
+                    let text = result.bestTranscription.formattedString
+                    let combined = self.accumulator.ingest(partial: text, isFinal: result.isFinal)
+                    self.liveTranscript = combined
+                    self.onTranscriptUpdate?(combined)
+
+                    if result.isFinal {
+                        // Nutzer hat noch nicht gestoppt → nahtlos nächstes Segment anhängen!
+                        self.beginRecognitionSegment(with: recognizer, token: token)
+                    }
+                    return
+                }
+
+                if let error {
+                    let nsError = error as NSError
+                    // Typische harmlose Segment-Ende-/Stille-Codes (203, 216, 1110) → einfach weiterhören!
+                    if nsError.code == 203 || nsError.code == 216 || nsError.code == 1110 {
+                        self.accumulator.commitActiveSegment()
+                        self.beginRecognitionSegment(with: recognizer, token: token)
+                    } else {
+                        self.errorMessage = "Spracherkennung unterbrochen: \(error.localizedDescription)"
+                        self.stopRecordingInternal(clearCallback: true)
+                    }
+                }
+            }
+        }
+    }
+
+    @discardableResult
     func stopRecording() -> String {
-        let finalText = liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
-        stopRecordingInternal()
+        isStoppingIntentionally = true
+        accumulator.commitActiveSegment()
+        let finalText = accumulator.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+        liveTranscript = finalText
+        onTranscriptUpdate?(finalText)
+        stopRecordingInternal(clearCallback: true)
         return finalText
     }
 
-    private func stopRecordingInternal() {
+    private func stopRecordingInternal(clearCallback: Bool) {
+        sessionToken = UUID()
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
@@ -132,6 +183,9 @@ final class VoiceService: NSObject {
         recognitionTask = nil
         isRecording = false
         audioLevel = 0
+        if clearCallback {
+            onTranscriptUpdate = nil
+        }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -156,11 +210,10 @@ final class VoiceService: NSObject {
         }
         let rms = sqrt(sum / Float(frameLength))
         let db = 20 * log10(max(rms, 0.000_01))
-        // Bereich ca. -50 dB (still) bis -8 dB (deutlich gesprochen) auf 0...1 abbilden
         return max(0, min(1, (db + 50) / 42))
     }
 
-    // MARK: - Vorlesen (Text-to-Speech, 100 % offline)
+    // MARK: - Vorlesen (nur auf ausdrücklichen Wunsch, bestmögliche deutsche Stimme)
 
     func toggleSpeaking(text: String, messageID: UUID) {
         if speakingMessageID == messageID {
@@ -171,7 +224,7 @@ final class VoiceService: NSObject {
     }
 
     func speak(text: String, messageID: UUID) {
-        stopRecordingInternal()
+        stopRecordingInternal(clearCallback: true)
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
@@ -184,13 +237,14 @@ final class VoiceService: NSObject {
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try session.setActive(true)
         } catch {
-            // Weiterversuchen, AVSpeechSynthesizer funktioniert oft trotzdem.
+            // AVSpeechSynthesizer trotzdem ausführen.
         }
 
         let utterance = AVSpeechUtterance(string: clean)
-        utterance.voice = AVSpeechSynthesisVoice(language: "de-DE")
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.03
+        utterance.voice = Self.bestGermanVoice() ?? AVSpeechSynthesisVoice(language: "de-DE")
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         utterance.pitchMultiplier = 1.0
+        utterance.preUtteranceDelay = 0.05
 
         speakingMessageID = messageID
         synthesizer.speak(utterance)
@@ -201,6 +255,40 @@ final class VoiceService: NSObject {
             synthesizer.stopSpeaking(at: .immediate)
         }
         speakingMessageID = nil
+    }
+
+    /// Wählt automatisch die hochwertigste auf dem iPhone installierte deutsche Stimme
+    /// (Premium > Erweitert > Siri/Standard – vermeidet roboterhafte Kompaktstimmen, sobald bessere da sind).
+    private static func bestGermanVoice() -> AVSpeechSynthesisVoice? {
+        let germanVoices = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+            voice.language.lowercased().hasPrefix("de-de") || voice.language.lowercased() == "de"
+        }
+        guard !germanVoices.isEmpty else {
+            return AVSpeechSynthesisVoice(language: "de-DE")
+        }
+
+        let preferredNames = ["anna", "petra", "helena", "markus", "viktor", "martin", "siri"]
+        return germanVoices.max { lhs, rhs in
+            let lhsQuality = qualityRank(lhs.quality)
+            let rhsQuality = qualityRank(rhs.quality)
+            if lhsQuality != rhsQuality {
+                return lhsQuality < rhsQuality
+            }
+            let lhsPreferred = preferredNames.contains(where: { lhs.name.lowercased().contains($0) }) ? 1 : 0
+            let rhsPreferred = preferredNames.contains(where: { rhs.name.lowercased().contains($0) }) ? 1 : 0
+            if lhsPreferred != rhsPreferred {
+                return lhsPreferred < rhsPreferred
+            }
+            return lhs.name > rhs.name
+        }
+    }
+
+    private static func qualityRank(_ quality: AVSpeechSynthesisVoiceQuality) -> Int {
+        switch quality {
+        case .premium: return 3
+        case .enhanced: return 2
+        default: return 1
+        }
     }
 }
 

@@ -210,6 +210,23 @@ let withWebInstructions = InstructionComposer.compose(
 )
 check(withWebInstructions.contains("6. Dezember 2026") && withWebInstructions.contains("searchWeb") && withWebInstructions.contains("Open-Meteo"), "Datum, Web-Kontext & searchWeb-Hinweis landen in den System-Anweisungen")
 
+// 11. Kontinuierliches Diktat (SpeechTranscriptAccumulator – kein Satz-Verlust bei iOS-Resets)
+var acc = SpeechTranscriptAccumulator()
+check(acc.ingest(partial: "Hallo", isFinal: false) == "Hallo", "Erstes Wort wird übernommen")
+check(acc.ingest(partial: "Hallo ich habe eine Frage zum Wetter.", isFinal: false) == "Hallo ich habe eine Frage zum Wetter.", "Laufender erster Satz erweitert sich sauber")
+// iOS setzt nach kurzer Pause formattedString plötzlich auf Satz 2 zurück:
+let afterReset = acc.ingest(partial: "Und zwar für Dresden morgen.", isFinal: false)
+check(afterReset == "Hallo ich habe eine Frage zum Wetter. Und zwar für Dresden morgen.", "iOS-Segment-Reset verliert den ersten Satz NICHT: \(afterReset)")
+// Dann isFinal auf Satz 2 + neuer Satz 3:
+_ = acc.ingest(partial: "Und zwar für Dresden morgen.", isFinal: true)
+let sentence3 = acc.ingest(partial: "Danke dir!", isFinal: false)
+check(sentence3 == "Hallo ich habe eine Frage zum Wetter. Und zwar für Dresden morgen. Danke dir!", "Dritter Satz nach isFinal wird sauber angehängt: \(sentence3)")
+// Leere Zwischenmeldung darf nichts löschen:
+check(acc.ingest(partial: "   ", isFinal: false) == sentence3, "Leeres Partial löscht bestehenden Text nicht")
+// Bestehender Entwurf vor Diktat bleibt erhalten:
+var accWithDraft = SpeechTranscriptAccumulator(initialDraft: "Notiz:")
+check(accWithDraft.ingest(partial: "Milch kaufen", isFinal: true) == "Notiz: Milch kaufen", "Vorhandener Entwurf bleibt vor dem Diktat erhalten")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

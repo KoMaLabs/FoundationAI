@@ -16,7 +16,7 @@ struct RootView: View {
     var body: some View {
         GeometryReader { proxy in
             let isWide = proxy.size.width >= 600
-            let drawerWidth = min(316, proxy.size.width * 0.84)
+            let drawerWidth = min(330, proxy.size.width * 0.85)
 
             ZStack {
                 AppGround()
@@ -26,6 +26,7 @@ struct RootView: View {
                     NavigationSplitView(columnVisibility: $splitVisibility) {
                         SidebarView(
                             store: store,
+                            isFloatingDrawer: false,
                             onSelectConversation: { id in
                                 store.selectConversation(id)
                             },
@@ -43,7 +44,7 @@ struct RootView: View {
                             }
                         )
                         .toolbar(.hidden, for: .navigationBar)
-                        .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 350)
+                        .navigationSplitViewColumnWidth(min: 270, ideal: 310, max: 360)
                     } detail: {
                         ChatView(
                             store: store,
@@ -69,11 +70,11 @@ struct RootView: View {
                             )
                         }
                         .tint(theme.accent)
-                        // Sanfter linker Rand-Wisch öffnet den Verlauf (wie bei ChatGPT / Claude)
+                        // Sanfter linker Rand-Wisch öffnet den Verlauf
                         .overlay(alignment: .leading) {
                             if !isDrawerOpen {
                                 Color.clear
-                                    .frame(width: 22)
+                                    .frame(width: 24)
                                     .contentShape(Rectangle())
                                     .gesture(
                                         DragGesture(minimumDistance: 12)
@@ -93,11 +94,11 @@ struct RootView: View {
                             }
                         }
 
-                        // Abgedunkelter Hintergrund bei geöffnetem Drawer
+                        // Sanfter abgedunkelter Hintergrund
                         let progress = drawerProgress(width: drawerWidth)
                         if progress > 0.005 {
                             Color.black
-                                .opacity(0.42 * progress)
+                                .opacity(0.28 * progress)
                                 .ignoresSafeArea()
                                 .onTapGesture {
                                     closeDrawer()
@@ -105,10 +106,11 @@ struct RootView: View {
                                 .zIndex(1)
                         }
 
-                        // Linker Slide-Over-Drawer
+                        // Schwebender Liquid-Glass-Drawer von links
                         if progress > 0.005 || isDrawerOpen {
                             SidebarView(
                                 store: store,
+                                isFloatingDrawer: true,
                                 onSelectConversation: { id in
                                     store.selectConversation(id)
                                     closeDrawer()
@@ -140,18 +142,16 @@ struct RootView: View {
                                 }
                             )
                             .frame(width: drawerWidth)
-                            .overlay(alignment: .trailing) {
-                                Rectangle()
-                                    .fill(theme.border)
-                                    .frame(width: 1)
-                            }
-                            .shadow(color: Color.black.opacity(0.18), radius: 18, x: 4, y: 0)
-                            .offset(x: drawerOffsetX(width: drawerWidth))
+                            .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+                            .padding(.leading, 8)
+                            .padding(.vertical, 8)
+                            .offset(x: drawerOffsetX(width: drawerWidth + 16))
                             .gesture(
                                 DragGesture(minimumDistance: 10)
                                     .onChanged { value in
                                         if value.translation.width < 0 {
-                                            drawerDragOffset = max(-drawerWidth, value.translation.width)
+                                            drawerDragOffset = max(-(drawerWidth + 16), value.translation.width)
                                         }
                                     }
                                     .onEnded { value in
@@ -208,13 +208,13 @@ struct RootView: View {
 
     private func drawerProgress(width: CGFloat) -> CGFloat {
         guard width > 0 else { return 0 }
-        let x = drawerOffsetX(width: width)
-        return max(0, min(1, (x + width) / width))
+        let x = drawerOffsetX(width: width + 16)
+        return max(0, min(1, (x + width + 16) / (width + 16)))
     }
 
     private func openDrawer() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        let anim: Animation = reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.88)
+        let anim: Animation = reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.88)
         withAnimation(anim) {
             isDrawerOpen = true
             drawerDragOffset = 0
@@ -222,7 +222,7 @@ struct RootView: View {
     }
 
     private func closeDrawer() {
-        let anim: Animation = reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.30, dampingFraction: 0.90)
+        let anim: Animation = reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.90)
         withAnimation(anim) {
             isDrawerOpen = false
             drawerDragOffset = 0
