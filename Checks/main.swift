@@ -250,6 +250,19 @@ check(acc.ingest(partial: "   ", isFinal: false) == sentence3, "Leeres Partial l
 var accWithDraft = SpeechTranscriptAccumulator(initialDraft: "Notiz:")
 check(accWithDraft.ingest(partial: "Milch kaufen", isFinal: true) == "Notiz: Milch kaufen", "Vorhandener Entwurf bleibt vor dem Diktat erhalten")
 
+// 12. Diagramm-Datenparser (ChartSpecParser)
+let parsedChartPoints = ChartSpecParser.parsePoints(from: "01.12.=12,5 kWh; 02.12.=15 kWh; 03.12.=9.2 kWh")
+check(parsedChartPoints.count == 3, "ChartSpecParser erkennt 3 Datenpunkte (gefunden: \(parsedChartPoints.count))")
+check(parsedChartPoints[0].label == "01.12." && abs(parsedChartPoints[0].value - 12.5) < 0.001, "Deutsches Komma (12,5) wird korrekt geparst")
+check(parsedChartPoints[2].label == "03.12." && abs(parsedChartPoints[2].value - 9.2) < 0.001, "Punkt-Zahl (9.2) wird korrekt geparst")
+
+let chartSpec = ChartSpec(title: "Stromverbrauch", kind: ChartKind.fromFlexible("Liniendiagramm"), unit: "kWh", points: parsedChartPoints)
+check(chartSpec.kind == .line, "ChartKind erkennt „Liniendiagramm“ als .line")
+check(abs(chartSpec.totalValue - 36.7) < 0.01, "ChartSpec berechnet Gesamtsumme korrekt")
+
+let jsonChartPoints = ChartSpecParser.parsePoints(from: #"[{"label":"Mo","value":10},{"label":"Di","value":"14,5"}]"#)
+check(jsonChartPoints.count == 2 && abs(jsonChartPoints[1].value - 14.5) < 0.001, "JSON-Datenpunkte inkl. String-Komma werden geparst")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

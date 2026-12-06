@@ -355,6 +355,138 @@ public enum WebSearchHeuristics {
     }
 }
 
+// MARK: - Native Diagramme (SwiftUI Charts – 100 % offline, sofort sichtbar)
+
+public enum ChartKind: String, Codable, CaseIterable, Sendable, Equatable {
+    case bar
+    case line
+    case area
+    case pie
+
+    public static func fromFlexible(_ raw: String) -> ChartKind {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "line", "linie", "liniendiagramm", "verlauf", "kurve":
+            return .line
+        case "area", "fläche", "flaeche", "flächendiagramm":
+            return .area
+        case "pie", "kreis", "kreisdiagramm", "donut", "torte":
+            return .pie
+        default:
+            return .bar
+        }
+    }
+}
+
+public struct ChartDataPoint: Identifiable, Codable, Sendable, Equatable {
+    public var id: UUID
+    public var label: String
+    public var value: Double
+
+    public init(id: UUID = UUID(), label: String, value: Double) {
+        self.id = id
+        self.label = label
+        self.value = value
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, label, value
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        label = try c.decode(String.self, forKey: .label)
+        if let num = try? c.decode(Double.self, forKey: .value) {
+            value = num
+        } else if let str = try? c.decode(String.self, forKey: .value) {
+            let normalized = str.replacingOccurrences(of: ",", with: ".")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            value = Double(normalized) ?? 0
+        } else {
+            value = 0
+        }
+    }
+}
+
+public struct ChartSpec: Identifiable, Codable, Sendable, Equatable {
+    public var id: UUID
+    public var title: String
+    public var kind: ChartKind
+    public var unit: String
+    public var points: [ChartDataPoint]
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        kind: ChartKind = .bar,
+        unit: String = "",
+        points: [ChartDataPoint]
+    ) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.unit = unit
+        self.points = points
+    }
+
+    public var totalValue: Double {
+        points.reduce(0) { $0 + $1.value }
+    }
+
+    public var averageValue: Double {
+        guard !points.isEmpty else { return 0 }
+        return totalValue / Double(points.count)
+    }
+}
+
+public enum ChartSpecParser {
+    /// Parst kompakte Datenpaare wie „01.12.=12.5; 02.12.=15; 03.12.=9,2“ oder JSON-Array.
+    public static func parsePoints(from raw: String) -> [ChartDataPoint] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+
+        if trimmed.hasPrefix("["),
+           let data = trimmed.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([ChartDataPoint].self, from: data),
+           !decoded.isEmpty {
+            return decoded
+        }
+
+        let entries = trimmed
+            .replacingOccurrences(of: "\n", with: ";")
+            .split(whereSeparator: { $0 == ";" || $0 == "|" })
+
+        var points: [ChartDataPoint] = []
+        for entry in entries {
+            let text = String(entry).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+
+            let separator: Character? = text.contains("=") ? "=" : (text.contains(":") ? ":" : nil)
+            guard let sep = separator, let idx = text.lastIndex(of: sep) else { continue }
+
+            let label = String(text[..<idx]).trimmingCharacters(in: CharacterSet(charactersIn: " -•*\"'"))
+            let valueStr = String(text[text.index(after: idx)...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if let numeric = extractFirstNumber(from: valueStr), !label.isEmpty {
+                points.append(ChartDataPoint(label: label, value: numeric))
+            }
+        }
+        return points
+    }
+
+    private static func extractFirstNumber(from text: String) -> Double? {
+        let pattern = #"-?\d+(?:[.,]\d+)?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range, in: text) else {
+            return nil
+        }
+        let normalized = String(text[range]).replacingOccurrences(of: ",", with: ".")
+        return Double(normalized)
+    }
+}
+
 // MARK: - Nachrichten & Unterhaltungen (abwärtskompatibel zu v1.0/v2.0 JSON)
 
 public enum ChatRole: String, Codable, Sendable, Equatable {
@@ -372,6 +504,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var attachments: [ChatAttachment]
     public var referencedChatTitles: [String]
     public var webSources: [WebSource]
+    public var charts: [ChartSpec]
 
     public init(
         id: UUID = UUID(),
@@ -382,7 +515,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         durationSeconds: Double? = nil,
         attachments: [ChatAttachment] = [],
         referencedChatTitles: [String] = [],
-        webSources: [WebSource] = []
+        webSources: [WebSource] = [],
+        charts: [ChartSpec] = []
     ) {
         self.id = id
         self.role = role
@@ -393,10 +527,11 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         self.attachments = attachments
         self.referencedChatTitles = referencedChatTitles
         self.webSources = webSources
+        self.charts = charts
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, durationSeconds, attachments, referencedChatTitles, webSources
+        case id, role, text, createdAt, isError, durationSeconds, attachments, referencedChatTitles, webSources, charts
     }
 
     public init(from decoder: Decoder) throws {
@@ -410,6 +545,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         attachments = try c.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
         referencedChatTitles = try c.decodeIfPresent([String].self, forKey: .referencedChatTitles) ?? []
         webSources = try c.decodeIfPresent([WebSource].self, forKey: .webSources) ?? []
+        charts = try c.decodeIfPresent([ChartSpec].self, forKey: .charts) ?? []
     }
 }
 
@@ -769,6 +905,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     public var hapticsEnabled: Bool
     public var autoSpeakVoiceReplies: Bool
     public var webSearchMode: WebSearchMode
+    public var selectedVoiceIdentifier: String?
 
     public init(
         defaultPresetID: String = AssistantPreset.general.id,
@@ -776,7 +913,8 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         customInstructions: String = "",
         hapticsEnabled: Bool = true,
         autoSpeakVoiceReplies: Bool = false,
-        webSearchMode: WebSearchMode = .auto
+        webSearchMode: WebSearchMode = .auto,
+        selectedVoiceIdentifier: String? = nil
     ) {
         self.defaultPresetID = defaultPresetID
         self.creativity = creativity
@@ -784,10 +922,11 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         self.hapticsEnabled = hapticsEnabled
         self.autoSpeakVoiceReplies = autoSpeakVoiceReplies
         self.webSearchMode = webSearchMode
+        self.selectedVoiceIdentifier = selectedVoiceIdentifier
     }
 
     enum CodingKeys: String, CodingKey {
-        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode
+        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode, selectedVoiceIdentifier
     }
 
     public init(from decoder: Decoder) throws {
@@ -798,6 +937,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
         autoSpeakVoiceReplies = try c.decodeIfPresent(Bool.self, forKey: .autoSpeakVoiceReplies) ?? false
         webSearchMode = try c.decodeIfPresent(WebSearchMode.self, forKey: .webSearchMode) ?? .auto
+        selectedVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .selectedVoiceIdentifier)
     }
 
     public func effectiveInstructions(for presetID: String) -> String {
@@ -809,6 +949,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
             webContext: nil,
             hasChatSearchTool: false,
             hasWebSearchTool: false,
+            hasChartTool: false,
             currentDateDescription: nil
         )
     }
@@ -830,6 +971,7 @@ public enum InstructionComposer {
         webContext: String? = nil,
         hasChatSearchTool: Bool = false,
         hasWebSearchTool: Bool = false,
+        hasChartTool: Bool = false,
         currentDateDescription: String? = nil
     ) -> String {
         var sections: [String] = []
@@ -891,6 +1033,10 @@ public enum InstructionComposer {
         }
 
         var toolHints: [String] = []
+        if hasChartTool {
+            toolHints.append("Nutze `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Ausgaben, Messwerte über Daten) als Grafik oder Diagramm sehen möchte – die App zeichnet dann sofort ein echtes Diagramm direkt im Chat.")
+        }
+        toolHints.append("Python-Code-Ausführung: Die App kann jeden ```python Codeblock (mit Standardbibliothek, numpy und matplotlib.pyplot inkl. plt.show()) direkt per Knopfdruck auf dem Gerät ausführen. Wenn der Nutzer nach Python-Code, Berechnungen oder matplotlib-Plots fragt, schreibe sauberen, sofort ausführbaren ```python Code.")
         if hasWebSearchTool {
             toolHints.append("Nutze `searchWeb` selbstständig, wenn der Nutzer nach aktuellen Ereignissen, Wetter, Ergebnissen, Preisen oder Fakten fragt, die du lokal nicht sicher wissen kannst.")
         }
@@ -898,7 +1044,7 @@ public enum InstructionComposer {
             toolHints.append("Nutze `searchOtherChats`, wenn der Nutzer auf ein anderes Gespräch oder früher Besprochenes verweist.")
         }
         if !toolHints.isEmpty {
-            sections.append("Verfügbare Werkzeuge:\n- " + toolHints.joined(separator: "\n- "))
+            sections.append("Verfügbare Werkzeuge & Fähigkeiten:\n- " + toolHints.joined(separator: "\n- "))
         }
 
         return sections.joined(separator: "\n\n")

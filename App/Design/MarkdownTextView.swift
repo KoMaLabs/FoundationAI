@@ -1,11 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Rendert KI-Antworten strukturiert als Überschriften, Absätze, Listen und Codeblöcke mit Kopier-Knopf.
+/// Rendert KI-Antworten strukturiert als Überschriften, Absätze, Listen und Codeblöcke.
+/// Python-Codeblöcke lassen sich direkt im Chat bearbeiten und per „▶ Ausführen“ inkl. Text- & Grafikausgabe starten!
 struct MarkdownTextView: View {
     @Environment(\.theme) private var theme
     let text: String
     let hapticsEnabled: Bool
+    var onFixPythonError: ((String, String) -> Void)?
+    var onSavedToast: ((String) -> Void)?
 
     private var blocks: [MarkdownBlock] {
         MarkdownBlockParser.parse(text)
@@ -68,7 +71,13 @@ struct MarkdownTextView: View {
             }
 
         case .codeBlock(let language, let code):
-            CodeBlockCard(language: language, code: code, hapticsEnabled: hapticsEnabled)
+            CodeBlockCard(
+                language: language,
+                code: code,
+                hapticsEnabled: hapticsEnabled,
+                onFixPythonError: onFixPythonError,
+                onSavedToast: onSavedToast
+            )
         }
     }
 
@@ -96,18 +105,75 @@ private struct CodeBlockCard: View {
     let language: String?
     let code: String
     let hapticsEnabled: Bool
+    var onFixPythonError: ((String, String) -> Void)?
+    var onSavedToast: ((String) -> Void)?
 
     @State private var copied = false
+    @State private var isEditing = false
+    @State private var editableCode: String = ""
+    @State private var isRunning = false
+    @State private var executionResult: PythonExecutionResult?
+    @State private var executionError: String?
+
+    private var isPython: Bool {
+        let lang = (language ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lang == "python" || lang == "py" || lang == "python3"
+    }
+
+    private var activeCode: String {
+        editableCode.isEmpty ? code : editableCode
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            // Kopfzeile: Sprache + ▶ Ausführen (bei Python) + Bearbeiten + Kopieren
+            HStack(spacing: 10) {
                 Text((language?.isEmpty == false ? language! : "Code").uppercased())
                     .font(.caption2.weight(.semibold).monospaced())
                     .foregroundStyle(theme.secondaryText)
+
                 Spacer()
+
+                if isPython {
+                    Button {
+                        if editableCode.isEmpty { editableCode = code }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isEditing.toggle()
+                        }
+                    } label: {
+                        Image(systemName: isEditing ? "checkmark" : "pencil")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(isEditing ? theme.accent : theme.secondaryText)
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Python-Code bearbeiten")
+
+                    Button {
+                        runPython()
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isRunning {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            } else {
+                                Image(systemName: "play.fill")
+                                    .font(.caption2)
+                            }
+                            Text(isRunning ? "Läuft…" : "Ausführen")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(theme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRunning)
+                }
+
                 Button {
-                    UIPasteboard.general.string = code
+                    UIPasteboard.general.string = activeCode
                     AppHaptics.success(enabled: hapticsEnabled)
                     withAnimation(.easeInOut(duration: 0.2)) {
                         copied = true
@@ -132,21 +198,208 @@ private struct CodeBlockCard: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(theme.secondarySurface.opacity(0.7))
+            .background(theme.secondarySurface.opacity(0.75))
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
+            if isEditing {
+                TextEditor(text: $editableCode)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(theme.text)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 140)
+                    .padding(10)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    Text(activeCode)
+                        .font(.system(.footnote, design: .monospaced))
+                        .foregroundStyle(theme.text)
+                        .textSelection(.enabled)
+                        .padding(12)
+                }
+            }
+
+            // Live-Status oder Python-Ausgabe direkt unter dem Codeblock
+            if isRunning {
+                Divider().overlay(theme.border)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(PythonRunnerService.shared.statusText)
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
+                }
+                .padding(12)
+            } else if let executionError {
+                Divider().overlay(theme.border)
+                Text(executionError)
+                    .font(.caption)
+                    .foregroundStyle(theme.danger)
+                    .padding(12)
+            } else if let result = executionResult {
+                Divider().overlay(theme.border)
+                PythonOutputPanel(
+                    result: result,
+                    hapticsEnabled: hapticsEnabled,
+                    onSavedToast: onSavedToast,
+                    onFixWithAI: result.succeeded ? nil : {
+                        onFixPythonError?(activeCode, result.stderr)
+                    }
+                )
+            }
+        }
+        .background(theme.codeBackground, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(theme.border.opacity(0.85), lineWidth: 1)
+        )
+    }
+
+    private func runPython() {
+        isEditing = false
+        isRunning = true
+        executionError = nil
+        AppHaptics.light(enabled: hapticsEnabled)
+
+        let codeToRun = activeCode
+        Task {
+            do {
+                let res = try await PythonRunnerService.shared.execute(code: codeToRun)
+                await MainActor.run {
+                    isRunning = false
+                    executionResult = res
+                    if res.succeeded {
+                        AppHaptics.success(enabled: hapticsEnabled)
+                    } else {
+                        AppHaptics.warning(enabled: hapticsEnabled)
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isRunning = false
+                    executionError = error.localizedDescription
+                    AppHaptics.warning(enabled: hapticsEnabled)
+                }
+            }
+        }
+    }
+}
+
+struct PythonOutputPanel: View {
+    @Environment(\.theme) private var theme
+    let result: PythonExecutionResult
+    let hapticsEnabled: Bool
+    var onSavedToast: ((String) -> Void)?
+    var onFixWithAI: (() -> Void)?
+
+    @State private var savedIndices: Set<Int> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(result.succeeded ? theme.ok : theme.danger)
+                Text(result.succeeded ? "Ausgabe" : "Python-Fehler")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(result.succeeded ? theme.text : theme.danger)
+                Spacer()
+                Text(String(format: "%.1f s", result.durationSeconds))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(theme.secondaryText)
+            }
+
+            if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(result.stdout.trimmingCharacters(in: .newlines))
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(theme.text)
                     .textSelection(.enabled)
-                    .padding(12)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if !result.imageDataList.isEmpty {
+                ForEach(Array(result.imageDataList.enumerated()), id: \.offset) { idx, data in
+                    if let uiImage = UIImage(data: data) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Image(uiImage: uiImage)
+                                .resizable()
+                                .scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .strokeBorder(theme.border, lineWidth: 0.75)
+                                )
+
+                            Button {
+                                savePlotToPhotos(uiImage, index: idx)
+                            } label: {
+                                Label(
+                                    savedIndices.contains(idx) ? "In Fotos gesichert" : "Grafik in Fotos sichern",
+                                    systemImage: savedIndices.contains(idx) ? "checkmark" : "square.and.arrow.down"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(savedIndices.contains(idx) ? theme.ok : theme.text)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
+            if !result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(result.stderr.trimmingCharacters(in: .newlines))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(theme.danger)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.dangerSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                if let onFixWithAI {
+                    Button(action: onFixWithAI) {
+                        Label("Fehler von KI korrigieren lassen", systemImage: "wand.and.stars")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(theme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if !result.hasVisibleOutput {
+                Text("Erfolgreich ausgeführt (keine Text- oder Bildausgabe).")
+                    .font(.caption)
+                    .foregroundStyle(theme.secondaryText)
             }
         }
-        .background(theme.codeBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(theme.border, lineWidth: 1)
-        )
+        .padding(12)
+    }
+
+    private func savePlotToPhotos(_ image: UIImage, index: Int) {
+        Task {
+            do {
+                let att = try await MediaAttachmentService.shared.importImage(
+                    image,
+                    displayName: "Python-Grafik.png",
+                    kind: .generatedImage
+                )
+                if let fileName = att.storedFileName {
+                    try await MediaAttachmentService.shared.saveImageToPhotos(storedFileName: fileName)
+                    MediaAttachmentService.shared.removeStoredFile(named: fileName)
+                }
+                await MainActor.run {
+                    savedIndices.insert(index)
+                    AppHaptics.success(enabled: hapticsEnabled)
+                    onSavedToast?("Grafik in Fotos gesichert")
+                }
+            } catch {
+                // Still handled gracefully
+            }
+        }
     }
 }

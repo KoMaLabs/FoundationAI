@@ -3,8 +3,23 @@ import Foundation
 import Observation
 import Speech
 
+struct InstalledGermanVoice: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let qualityLabel: String
+    let regionLabel: String
+    let qualityRank: Int
+
+    var displayTitle: String {
+        if regionLabel.isEmpty || regionLabel == "Deutschland" {
+            return "\(name) (\(qualityLabel))"
+        }
+        return "\(name) · \(regionLabel) (\(qualityLabel))"
+    }
+}
+
 /// Zuverlässige, kontinuierliche Offline-Spracheingabe (mehrere Sätze ohne Abbruch)
-/// und natürliche deutsche Sprachausgabe (höchste installierte Stimmenqualität, niemals ungewollt).
+/// und natürliche deutsche Sprachausgabe (inkl. Anna Premium & installierte Siri-Stimmen).
 @MainActor
 @Observable
 final class VoiceService: NSObject {
@@ -38,14 +53,50 @@ final class VoiceService: NSObject {
     }
 
     var activeVoiceDisplayName: String {
-        guard let voice = Self.bestGermanVoice() else { return "Standard (Deutsch)" }
-        let qualityLabel: String
-        switch voice.quality {
-        case .premium: qualityLabel = "Premium"
-        case .enhanced: qualityLabel = "Erweitert"
-        default: qualityLabel = "Standard"
+        voiceDisplayName(for: nil)
+    }
+
+    func voiceDisplayName(for preferredIdentifier: String?) -> String {
+        guard let voice = Self.resolveGermanVoice(preferredIdentifier: preferredIdentifier) else {
+            return "Standard (Deutsch)"
         }
-        return "\(voice.name) (\(qualityLabel))"
+        return "\(voice.name) (\(Self.qualityLabel(for: voice.quality)))"
+    }
+
+    /// Listet alle auf diesem iPhone installierten deutschen Stimmen auf
+    /// (inkl. Anna Premium, Erweiterte Stimmen und heruntergeladene Siri-Stimmen).
+    func availableGermanVoices() -> [InstalledGermanVoice] {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+            voice.language.lowercased().hasPrefix("de")
+        }
+
+        let mapped = voices.map { voice in
+            InstalledGermanVoice(
+                id: voice.identifier,
+                name: voice.name,
+                qualityLabel: Self.qualityLabel(for: voice.quality),
+                regionLabel: Self.regionLabel(for: voice.language),
+                qualityRank: Self.qualityRank(voice.quality)
+            )
+        }
+
+        return mapped.sorted { lhs, rhs in
+            if lhs.qualityRank != rhs.qualityRank {
+                return lhs.qualityRank > rhs.qualityRank
+            }
+            if lhs.name != rhs.name {
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+            return lhs.id < rhs.id
+        }
+    }
+
+    func previewVoice(identifier: String?) {
+        speak(
+            text: "Hallo, ich bin deine lokale Stimme in FoundationAI. Klingt das angenehm?",
+            messageID: UUID(),
+            preferredVoiceIdentifier: identifier
+        )
     }
 
     // MARK: - Kontinuierliches Einsprechen (Speech-to-Text)
@@ -215,15 +266,15 @@ final class VoiceService: NSObject {
 
     // MARK: - Vorlesen (nur auf ausdrücklichen Wunsch, bestmögliche deutsche Stimme)
 
-    func toggleSpeaking(text: String, messageID: UUID) {
+    func toggleSpeaking(text: String, messageID: UUID, preferredVoiceIdentifier: String? = nil) {
         if speakingMessageID == messageID {
             stopSpeaking()
             return
         }
-        speak(text: text, messageID: messageID)
+        speak(text: text, messageID: messageID, preferredVoiceIdentifier: preferredVoiceIdentifier)
     }
 
-    func speak(text: String, messageID: UUID) {
+    func speak(text: String, messageID: UUID, preferredVoiceIdentifier: String? = nil) {
         stopRecordingInternal(clearCallback: true)
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
@@ -241,7 +292,8 @@ final class VoiceService: NSObject {
         }
 
         let utterance = AVSpeechUtterance(string: clean)
-        utterance.voice = Self.bestGermanVoice() ?? AVSpeechSynthesisVoice(language: "de-DE")
+        utterance.voice = Self.resolveGermanVoice(preferredIdentifier: preferredVoiceIdentifier)
+            ?? AVSpeechSynthesisVoice(language: "de-DE")
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         utterance.pitchMultiplier = 1.0
         utterance.preUtteranceDelay = 0.05
@@ -257,8 +309,16 @@ final class VoiceService: NSObject {
         speakingMessageID = nil
     }
 
+    private static func resolveGermanVoice(preferredIdentifier: String?) -> AVSpeechSynthesisVoice? {
+        if let preferredIdentifier, !preferredIdentifier.isEmpty,
+           let exact = AVSpeechSynthesisVoice(identifier: preferredIdentifier) {
+            return exact
+        }
+        return bestGermanVoice()
+    }
+
     /// Wählt automatisch die hochwertigste auf dem iPhone installierte deutsche Stimme
-    /// (Premium > Erweitert > Siri/Standard – vermeidet roboterhafte Kompaktstimmen, sobald bessere da sind).
+    /// (Premium > Erweitert > Siri/Standard).
     private static func bestGermanVoice() -> AVSpeechSynthesisVoice? {
         let germanVoices = AVSpeechSynthesisVoice.speechVoices().filter { voice in
             voice.language.lowercased().hasPrefix("de-de") || voice.language.lowercased() == "de"
@@ -267,7 +327,7 @@ final class VoiceService: NSObject {
             return AVSpeechSynthesisVoice(language: "de-DE")
         }
 
-        let preferredNames = ["anna", "petra", "helena", "markus", "viktor", "martin", "siri"]
+        let preferredNames = ["anna", "siri", "petra", "helena", "markus", "viktor", "martin"]
         return germanVoices.max { lhs, rhs in
             let lhsQuality = qualityRank(lhs.quality)
             let rhsQuality = qualityRank(rhs.quality)
@@ -289,6 +349,21 @@ final class VoiceService: NSObject {
         case .enhanced: return 2
         default: return 1
         }
+    }
+
+    private static func qualityLabel(for quality: AVSpeechSynthesisVoiceQuality) -> String {
+        switch quality {
+        case .premium: "Premium"
+        case .enhanced: "Erweitert"
+        default: "Standard"
+        }
+    }
+
+    private static func regionLabel(for language: String) -> String {
+        let upper = language.uppercased()
+        if upper.contains("AT") { return "Österreich" }
+        if upper.contains("CH") { return "Schweiz" }
+        return "Deutschland"
     }
 }
 

@@ -75,6 +75,7 @@ struct StreamReplyOutcome: Sendable {
     let durationSeconds: Double
     let referencedChatTitles: [String]
     let webSources: [WebSource]
+    let charts: [ChartSpec]
 }
 
 enum FoundationAIError: LocalizedError {
@@ -143,6 +144,57 @@ private final class WebSourcesRecorder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return sources
+    }
+}
+
+private final class ChartsRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var charts: [ChartSpec] = []
+
+    func record(_ chart: ChartSpec) {
+        lock.lock()
+        defer { lock.unlock() }
+        charts.append(chart)
+    }
+
+    var recordedCharts: [ChartSpec] {
+        lock.lock()
+        defer { lock.unlock() }
+        return charts
+    }
+}
+
+private struct CreateChartTool: Tool {
+    let name = "createChart"
+    let description = "Erzeugt direkt im Chat eine gestochen scharfe Grafik (Balken-, Linien-, Flächen- oder Kreisdiagramm) aus den Daten des Nutzers (z. B. Stromverbrauch, Ausgaben, Verläufe)."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "Kurzer Titel der Grafik, z. B. Stromverbrauch")
+        var title: String
+        @Guide(description: "Diagrammart: bar, line, area oder pie")
+        var kind: String
+        @Guide(description: "Einheit der Werte, z. B. kWh, EUR oder km (darf leer sein)")
+        var unit: String
+        @Guide(description: "Datenpaare getrennt durch Semikolon im Format Beschriftung=Zahl, z. B. 01.12.=12.5; 02.12.=15; 03.12.=9.2")
+        var dataPairs: String
+    }
+
+    let recorder: ChartsRecorder
+
+    func call(arguments: Arguments) async throws -> String {
+        let points = ChartSpecParser.parsePoints(from: arguments.dataPairs)
+        guard !points.isEmpty else {
+            return "Konnte keine gültigen Datenpunkte aus „\(arguments.dataPairs)“ lesen. Verwende das Format Label=Zahl; Label2=Zahl2."
+        }
+        let spec = ChartSpec(
+            title: arguments.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Diagramm" : arguments.title,
+            kind: ChartKind.fromFlexible(arguments.kind),
+            unit: arguments.unit.trimmingCharacters(in: .whitespacesAndNewlines),
+            points: points
+        )
+        recorder.record(spec)
+        return "Diagramm „\(spec.title)“ mit \(points.count) Datenpunkten wurde erfolgreich im Chat eingeblendet (Summe: \(String(format: "%.1f", spec.totalValue)) \(spec.unit))."
     }
 }
 
@@ -420,6 +472,7 @@ final class FoundationAIService: @unchecked Sendable {
             webContext: prefetchedWebSummary,
             hasChatSearchTool: hasOtherChats,
             hasWebSearchTool: allowWebTool,
+            hasChartTool: true,
             currentDateDescription: nowLabel
         )
 
@@ -457,9 +510,12 @@ final class FoundationAIService: @unchecked Sendable {
 
         let chatRecorder = ReferencedTitlesRecorder()
         let webRecorder = WebSourcesRecorder()
+        let chartsRecorder = ChartsRecorder()
         webRecorder.record(prefetchedSources)
 
-        var tools: [any Tool] = []
+        var tools: [any Tool] = [
+            CreateChartTool(recorder: chartsRecorder)
+        ]
         if allowWebTool {
             tools.append(
                 WebSearchTool(recorder: webRecorder) {
@@ -497,7 +553,8 @@ final class FoundationAIService: @unchecked Sendable {
                 usedContextTokensEstimate: initialPlan.estimatedTokens + ConversationWindowBuilder.estimateTokens(for: text),
                 durationSeconds: Date().timeIntervalSince(startedAt),
                 referencedChatTitles: combinedRefs,
-                webSources: webRecorder.recordedSources
+                webSources: webRecorder.recordedSources,
+                charts: chartsRecorder.recordedCharts
             )
         } catch let error where isContextOverflow(error) {
             let tighterHistory = Array(initialPlan.includedMessages.suffix(4))
@@ -527,7 +584,8 @@ final class FoundationAIService: @unchecked Sendable {
                     usedContextTokensEstimate: fallbackPlan.estimatedTokens + ConversationWindowBuilder.estimateTokens(for: text),
                     durationSeconds: Date().timeIntervalSince(startedAt),
                     referencedChatTitles: combinedRefs,
-                    webSources: webRecorder.recordedSources
+                    webSources: webRecorder.recordedSources,
+                    charts: chartsRecorder.recordedCharts
                 )
             } catch {
                 throw mapModelError(error)
@@ -824,7 +882,8 @@ final class FoundationAIService: @unchecked Sendable {
             usedContextTokensEstimate: ConversationWindowBuilder.estimateTokens(for: built),
             durationSeconds: Date().timeIntervalSince(startedAt),
             referencedChatTitles: referencedTitles,
-            webSources: webSources
+            webSources: webSources,
+            charts: []
         )
     }
     #endif

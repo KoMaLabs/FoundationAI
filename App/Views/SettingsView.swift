@@ -11,6 +11,9 @@ struct SettingsView: View {
 
     @State private var showDeleteAllAlert = false
     @State private var customInstructionDraft = ""
+    @State private var installedVoices: [InstalledGermanVoice] = []
+    @State private var isPreloadingPython = false
+    @State private var pythonStatusAlert: String?
 
     private var appearanceBinding: Binding<AppAppearance> {
         Binding(
@@ -71,7 +74,7 @@ struct SettingsView: View {
                         )
                         DiagnosticRow(
                             label: "Vorlese-Stimme",
-                            value: store.voice.activeVoiceDisplayName
+                            value: store.voice.voiceDisplayName(for: store.preferences.selectedVoiceIdentifier)
                         )
                         DiagnosticRow(
                             label: "Kontextfenster",
@@ -140,10 +143,61 @@ struct SettingsView: View {
                     .tint(theme.accent)
                     .listRowBackground(theme.card)
 
-                    Text("Tipp für natürlichere Vorlese-Stimmen: iOS Einstellungen → Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch (Erweitert / Premium laden).")
-                        .font(.caption)
-                        .foregroundStyle(theme.secondaryText)
-                        .listRowBackground(theme.card)
+                    // Deutsche Stimmen-Auswahl (inkl. Anna Premium & installierte Siri-Stimmen)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Picker("Vorlese-Stimme", selection: Binding(
+                            get: { store.preferences.selectedVoiceIdentifier ?? "" },
+                            set: { newValue in
+                                store.updatePreferences {
+                                    $0.selectedVoiceIdentifier = newValue.isEmpty ? nil : newValue
+                                }
+                            }
+                        )) {
+                            Text("Automatisch (beste Stimme)").tag("")
+                            ForEach(installedVoices) { voice in
+                                Text(voice.displayTitle).tag(voice.id)
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                if store.voice.isSpeaking {
+                                    store.voice.stopSpeaking()
+                                } else {
+                                    store.voice.previewVoice(identifier: store.preferences.selectedVoiceIdentifier)
+                                }
+                            } label: {
+                                Label(
+                                    store.voice.isSpeaking ? "Stoppen" : "Stimme anhören",
+                                    systemImage: store.voice.isSpeaking ? "stop.fill" : "play.fill"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.accent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(theme.accentSoft, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                openVoiceDownloadSettings()
+                            } label: {
+                                Label("Weitere Stimmen laden", systemImage: "arrow.up.forward.app")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(theme.secondaryText)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(theme.secondarySurface, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Text("In den iOS-Einstellungen unter Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch (z. B. Anna Premium oder Siri). Nach dem Download einfach hier oben auswählen.")
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(theme.card)
 
                     Picker("Standard-Modus", selection: Binding(
                         get: { store.preferences.defaultPresetID },
@@ -203,7 +257,61 @@ struct SettingsView: View {
                         .foregroundStyle(theme.secondaryText)
                 }
 
-                // 3. Darstellung & Haptik
+                // 3. Python-Engine (Offline-Cache)
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        DiagnosticRow(
+                            label: "Status",
+                            value: PythonRunnerService.shared.isOfflineReady ? "Offline bereit" : "Wird beim ersten Ausführen geladen"
+                        )
+                        DiagnosticRow(
+                            label: "Lokaler Speicher",
+                            value: PythonRunnerService.shared.cachedSizeLabel
+                        )
+
+                        HStack(spacing: 10) {
+                            Button {
+                                preloadPythonOffline()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isPreloadingPython {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Image(systemName: "arrow.down.circle.fill")
+                                    }
+                                    Text(isPreloadingPython ? "Lädt Python & matplotlib…" : "Für Offline vorladen")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(theme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isPreloadingPython)
+
+                            if PythonRunnerService.shared.cachedBytes > 0 {
+                                Button("Cache leeren") {
+                                    PythonRunnerService.shared.clearCache()
+                                }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(theme.danger)
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        Text("Führt echtes Python 3 (inkl. NumPy & Matplotlib für Diagramme) direkt auf dem iPhone aus. Einmal im WLAN geladen, läuft es auch im Flugmodus.")
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(theme.card)
+                } header: {
+                    Text("Python-Engine")
+                        .foregroundStyle(theme.secondaryText)
+                }
+
+                // 4. Darstellung & Haptik
                 Section {
                     Picker("Darstellung", selection: appearanceBinding) {
                         ForEach(AppAppearance.allCases) { option in
@@ -271,7 +379,17 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             customInstructionDraft = store.preferences.customInstructions
+            installedVoices = store.voice.availableGermanVoices()
+            PythonRunnerService.shared.refreshCacheStatus()
             store.refreshDiagnostics()
+        }
+        .alert("Python-Engine", isPresented: Binding(
+            get: { pythonStatusAlert != nil },
+            set: { if !$0 { pythonStatusAlert = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(pythonStatusAlert ?? "")
         }
         .alert("Alle Chats löschen?", isPresented: $showDeleteAllAlert) {
             Button("Abbrechen", role: .cancel) {}
@@ -280,6 +398,30 @@ struct SettingsView: View {
             }
         } message: {
             Text("Alle lokal gespeicherten Unterhaltungen werden dauerhaft entfernt. Deine Projekte bleiben erhalten.")
+        }
+    }
+    private func openVoiceDownloadSettings() {
+        // Öffnet die iOS-Einstellungen (Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch).
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
+        }
+    }
+
+    private func preloadPythonOffline() {
+        isPreloadingPython = true
+        Task {
+            do {
+                try await PythonRunnerService.shared.preloadForOffline()
+                await MainActor.run {
+                    isPreloadingPython = false
+                    pythonStatusAlert = "Python 3, NumPy und Matplotlib sind jetzt lokal gespeichert und funktionieren ab sofort auch komplett im Flugmodus."
+                }
+            } catch {
+                await MainActor.run {
+                    isPreloadingPython = false
+                    pythonStatusAlert = error.localizedDescription
+                }
+            }
         }
     }
 }

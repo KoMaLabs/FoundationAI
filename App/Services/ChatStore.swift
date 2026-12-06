@@ -480,7 +480,8 @@ final class ChatStore {
                         isError: false,
                         duration: nil,
                         referencedTitles: nil,
-                        webSources: nil
+                        webSources: nil,
+                        charts: nil
                     )
                 }
 
@@ -495,7 +496,8 @@ final class ChatStore {
                     isError: outcome.finalText.isEmpty,
                     duration: outcome.durationSeconds,
                     referencedTitles: outcome.referencedChatTitles,
-                    webSources: outcome.webSources
+                    webSources: outcome.webSources,
+                    charts: outcome.charts
                 )
 
                 if outcome.trimmedOlderMessagesCount > 0 {
@@ -511,7 +513,11 @@ final class ChatStore {
                 AppHaptics.success(enabled: self.preferences.hapticsEnabled)
 
                 if autoSpeakReply && !outcome.finalText.isEmpty {
-                    self.voice.speak(text: finalBody, messageID: assistantMessageID)
+                    self.voice.speak(
+                        text: finalBody,
+                        messageID: assistantMessageID,
+                        preferredVoiceIdentifier: self.preferences.selectedVoiceIdentifier
+                    )
                 }
             } catch is CancellationError {
                 self.isGenerating = false
@@ -526,7 +532,8 @@ final class ChatStore {
                     isError: true,
                     duration: nil,
                     referencedTitles: nil,
-                    webSources: nil
+                    webSources: nil,
+                    charts: nil
                 )
                 self.isGenerating = false
                 self.generationPhase = .idle
@@ -544,7 +551,8 @@ final class ChatStore {
         isError: Bool,
         duration: Double?,
         referencedTitles: [String]?,
-        webSources: [WebSource]?
+        webSources: [WebSource]?,
+        charts: [ChartSpec]?
     ) {
         guard let cIdx = conversations.firstIndex(where: { $0.id == conversationID }),
               let mIdx = conversations[cIdx].messages.firstIndex(where: { $0.id == messageID }) else {
@@ -560,6 +568,9 @@ final class ChatStore {
         }
         if let webSources {
             conversations[cIdx].messages[mIdx].webSources = webSources
+        }
+        if let charts {
+            conversations[cIdx].messages[mIdx].charts = charts
         }
         conversations[cIdx].updatedAt = Date()
     }

@@ -27,6 +27,7 @@ struct ChatView: View {
     @State private var showReferencePicker = false
     @State private var showImagePlayground = false
     @State private var imagePlaygroundConcept = ""
+    @State private var showPythonScratchpad = false
     @State private var previewImageAttachment: ChatAttachment?
 
     @State private var toastMessage: String?
@@ -343,6 +344,9 @@ struct ChatView: View {
         .sheet(item: $previewImageAttachment) { att in
             ImagePreviewSheet(attachment: att, hapticsEnabled: store.preferences.hapticsEnabled)
         }
+        .sheet(isPresented: $showPythonScratchpad) {
+            PythonScratchpadView(hapticsEnabled: store.preferences.hapticsEnabled)
+        }
         .alert("Hinweis", isPresented: Binding(
             get: { alertMessage != nil },
             set: { if !$0 { alertMessage = nil } }
@@ -374,10 +378,30 @@ struct ChatView: View {
                                 saveImageToPhotos(att)
                             },
                             onToggleSpeak: {
-                                store.voice.toggleSpeaking(text: message.text, messageID: message.id)
+                                store.voice.toggleSpeaking(
+                                    text: message.text,
+                                    messageID: message.id,
+                                    preferredVoiceIdentifier: store.preferences.selectedVoiceIdentifier
+                                )
                             },
                             onRegenerate: {
                                 store.regenerateLastResponse()
+                            },
+                            onFixPythonError: { brokenCode, stderrText in
+                                let fixPrompt = """
+                                Dieser Python-Code hat folgenden Fehler geliefert – bitte korrigiere ihn und gib mir den reparierten ```python Code:
+
+                                ```python
+                                \(brokenCode)
+                                ```
+
+                                Fehler:
+                                \(stderrText)
+                                """
+                                store.sendMessage(fixPrompt)
+                            },
+                            onSavedToast: { msg in
+                                showToast(msg)
                             }
                         )
                         .id(message.id)
@@ -489,6 +513,12 @@ struct ChatView: View {
                             triggerImagePlayground()
                         } label: {
                             Label("Bild erstellen", systemImage: "wand.and.stars")
+                        }
+
+                        Button {
+                            showPythonScratchpad = true
+                        } label: {
+                            Label("Python-Playground", systemImage: "chevron.left.forwardslash.chevron.right")
                         }
 
                         Divider()
@@ -847,6 +877,8 @@ private struct MessageRowView: View {
     let onSaveImage: (ChatAttachment) -> Void
     let onToggleSpeak: () -> Void
     let onRegenerate: () -> Void
+    let onFixPythonError: (String, String) -> Void
+    let onSavedToast: (String) -> Void
 
     @State private var copied = false
 
@@ -969,6 +1001,15 @@ private struct MessageRowView: View {
                     }
                 }
 
+                // Native Offline-Diagramme (z. B. Stromverbrauch, Verläufe)
+                ForEach(message.charts) { spec in
+                    ChartCardView(
+                        spec: spec,
+                        hapticsEnabled: hapticsEnabled,
+                        onSavedToast: onSavedToast
+                    )
+                }
+
                 if isStreamingThisMessage && message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ThinkingOrb(isSearchingWeb: isSearchingWeb)
                         .padding(.vertical, 6)
@@ -980,8 +1021,13 @@ private struct MessageRowView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(theme.dangerSoft, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 } else if !message.text.isEmpty {
-                    MarkdownTextView(text: message.text, hapticsEnabled: hapticsEnabled)
-                        .textSelection(.enabled)
+                    MarkdownTextView(
+                        text: message.text,
+                        hapticsEnabled: hapticsEnabled,
+                        onFixPythonError: onFixPythonError,
+                        onSavedToast: onSavedToast
+                    )
+                    .textSelection(.enabled)
                 }
 
                 // Klickbare Web-Quellen als dezente Glass-Chips
@@ -1058,6 +1104,17 @@ private struct MessageRowView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("Neu antworten")
                         }
+
+                        Spacer()
+
+                        // Dezente, ruhige Herkunfts-Unterschrift (kein Bubble-Ballast)
+                        HStack(spacing: 4) {
+                            Image(systemName: message.webSources.isEmpty ? "lock.fill" : "globe")
+                                .font(.system(size: 10))
+                            Text(message.webSources.isEmpty ? "Lokal" : "Lokal · Web")
+                                .font(.caption2.weight(.medium))
+                        }
+                        .foregroundStyle(theme.secondaryText.opacity(0.62))
                     }
                     .padding(.leading, -6)
                 }
