@@ -880,6 +880,197 @@ final class FoundationAIService: @unchecked Sendable {
     }
     #endif
 
+    // MARK: - Intelligente Chat-Titel & dynamische Begrüßung (100 % lokal über FoundationModels)
+
+    #if !targetEnvironment(simulator) && canImport(FoundationModels)
+    @Generable
+    struct GeneratedChatTitle {
+        @Guide(description: "Sehr kurzer, markanter deutscher Chat-Titel aus 2 bis 4 Wörtern (maximal 24 Zeichen), ohne Anführungszeichen, ohne Punkt am Ende, ohne Emojis und ohne Füllwörter wie 'Frage zu' oder 'Bitte'.")
+        var title: String
+    }
+
+    @Generable
+    struct GeneratedWelcomeItem {
+        @Guide(description: "Sehr kurzer, neugierig machender Vorschlagstitel auf Deutsch (maximal 34 Zeichen, keine Emojis)")
+        var title: String
+        @Guide(description: "Konkreter, klar formulierter deutscher Prompt, der beim Antippen direkt abgeschickt wird (1–2 Sätze)")
+        var prompt: String
+        @Guide(description: "Passendes SF Symbol genau aus dieser Liste: lightbulb, chart.line.uptrend.xyaxis, wand.and.stars, book.closed, checklist, terminal, sun.max, moon.stars, cup.and.saucer, bolt, doc.text, fork.knife, map, pencil.and.outline, magnifyingglass, bubble.left.and.text.bubble.right")
+        var symbol: String
+    }
+
+    @Generable
+    struct GeneratedWelcomePack {
+        @Guide(description: "Markante, locker-elegante deutsche Begrüßungs-Überschrift (3 bis 6 Wörter, maximal 34 Zeichen, keine Emojis, kein steifes 'Wie kann ich Ihnen helfen?')")
+        var headline: String
+        @Guide(description: "Sehr kurze, charmante Unterzeile auf Deutsch (maximal 48 Zeichen, keine Emojis)")
+        var subline: String
+        @Guide(description: "Erster kreativer Vorschlag – gern direkt passend zum aktuellen Projekt oder einem kürzlichen Chat-Thema")
+        var first: GeneratedWelcomeItem
+        @Guide(description: "Zweiter Vorschlag – passend zur aktuellen Tageszeit oder dem gewählten Antwortstil")
+        var second: GeneratedWelcomeItem
+        @Guide(description: "Dritter Vorschlag – eine überraschend nützliche oder spielerische Idee (z. B. Grafik, Python, Planung, Kreativität)")
+        var third: GeneratedWelcomeItem
+    }
+    #endif
+
+    /// Lässt Apples lokales Modell nach der ersten Nachricht selbstständig einen knackigen, kurzen Chat-Titel
+    /// (2–4 Wörter, ≤ 26 Zeichen) wählen, damit in der Seitenleiste nichts abgeschnitten wird.
+    func generateConversationTitle(
+        firstUserPrompt: String,
+        firstAssistantReply: String,
+        projectName: String?
+    ) async -> String? {
+        #if !targetEnvironment(simulator) && canImport(FoundationModels)
+        guard case .available = SystemLanguageModel.default.availability else { return nil }
+
+        let clippedUser = String(firstUserPrompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(320))
+        let clippedReply = String(firstAssistantReply.trimmingCharacters(in: .whitespacesAndNewlines).prefix(280))
+        guard !clippedUser.isEmpty else { return nil }
+
+        let instructions = """
+        Du vergibst ultra-kurze, markante deutsche Titel für Chat-Verläufe in einer schmalen Seitenleiste.
+        Regeln:
+        - Immer 2 bis 4 aussagekräftige Wörter, höchstens 24 Zeichen.
+        - Nenne sofort den Kern des Themas (z. B. „Stromzähler Verlauf“, „Wetter in Dresden“, „Wärmepumpe erklärt“, „Absage Freitag“).
+        - Keine Anführungszeichen, keine Emojis, kein Punkt am Ende, keine Füllwörter wie „Frage zu“, „Hilfe bei“, „Erstelle mir“.
+        """
+
+        var promptLines: [String] = []
+        if let projectName, !projectName.isEmpty {
+            promptLines.append("Projekt: \(projectName)")
+        }
+        promptLines.append("Nutzer: \(clippedUser)")
+        if !clippedReply.isEmpty {
+            promptLines.append("Antwort-Auszug: \(clippedReply)")
+        }
+        promptLines.append("Wähle jetzt den besten kurzen Chat-Titel (max. 24 Zeichen).")
+
+        do {
+            let session = LanguageModelSession(model: .default, instructions: instructions)
+            let options = GenerationOptions(temperature: 0.25)
+            let response = try await session.respond(
+                to: promptLines.joined(separator: "\n"),
+                generating: GeneratedChatTitle.self,
+                options: options
+            )
+            return ConversationTitleBuilder.sanitizeGeneratedTitle(response.content.title, maxLength: 26)
+        } catch {
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    /// Erzeugt 100 % lokal auf dem Gerät eine markante, tageszeit-, projekt- und verlaufsbewusste Begrüßung
+    /// samt 3 cleveren Vorschlägen für den neuen Chat.
+    func generateWelcomeExperience(
+        now: Date = Date(),
+        project: ChatProject?,
+        preset: AssistantPreset,
+        recentChatTitles: [String]
+    ) async -> WelcomeContent? {
+        #if !targetEnvironment(simulator) && canImport(FoundationModels)
+        guard case .available = SystemLanguageModel.default.availability else { return nil }
+
+        let dayPart = WelcomeDayPart.from(date: now)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.dateFormat = "EEEE, HH:mm 'Uhr'"
+        let timeLabel = formatter.string(from: now)
+
+        let recentList = recentChatTitles
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != ChatConversation.defaultTitle }
+            .prefix(4)
+
+        let instructions = """
+        Du gestaltest die Startseite einer minimalistischen, privaten Offline-KI-App auf Deutsch (duzt den Nutzer locker-respektvoll).
+        Stil:
+        - Markant, knapp, originell, menschlich – niemals steife KI-Floskeln wie „Wie kann ich dir heute helfen?“ oder „Womit kann ich dienen?“.
+        - Keine Emojis.
+        - Berücksichtige subtil die Tageszeit, den Wochentag, ein eventuelles Projekt und die letzten lokalen Chat-Themen.
+        - Alle 3 Vorschläge sollen wirklich interessant, alltagstauglich und abwechslungsreich sein (z. B. an ein voriges Thema anknüpfen, etwas visualisieren/rechnen, eine kluge Idee oder Planung).
+        """
+
+        var contextLines: [String] = [
+            "Aktuelle Zeit: \(timeLabel) (\(dayPart.germanLabel))",
+            "Gewählter Antwortstil: \(preset.name) (\(preset.subtitle))"
+        ]
+        if let project {
+            contextLines.append("Aktives Projekt: „\(project.name)“")
+            if project.hasInstructions {
+                contextLines.append("Projekt-Hinweis: \(String(project.instructions.prefix(160)))")
+            }
+        }
+        if !recentList.isEmpty {
+            contextLines.append("Kürzlich lokal besprochene Themen: \(recentList.joined(separator: ", "))")
+        }
+        contextLines.append("Erstelle jetzt eine markante Begrüßung und 3 clevere Vorschläge.")
+
+        do {
+            try Task.checkCancellation()
+            let session = LanguageModelSession(model: .default, instructions: instructions)
+            let options = GenerationOptions(temperature: 0.85)
+            let response = try await session.respond(
+                to: contextLines.joined(separator: "\n"),
+                generating: GeneratedWelcomePack.self,
+                options: options
+            )
+            try Task.checkCancellation()
+
+            let pack = response.content
+            let headline = Self.cleanWelcomeText(pack.headline, maxLength: 42)
+            guard headline.count >= 4 else { return nil }
+
+            let sublineRaw = Self.cleanWelcomeText(pack.subline, maxLength: 56)
+            let subline: String? = sublineRaw.isEmpty ? nil : sublineRaw
+
+            let rawItems = [pack.first, pack.second, pack.third]
+            let suggestions: [WelcomeSuggestion] = rawItems.enumerated().compactMap { idx, item in
+                let title = Self.cleanWelcomeText(item.title, maxLength: 38)
+                let prompt = item.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard title.count >= 3, prompt.count >= 6 else { return nil }
+                return WelcomeSuggestion(
+                    id: "ai-welcome-\(idx)-\(Int(now.timeIntervalSince1970))",
+                    title: title,
+                    prompt: prompt,
+                    symbol: WelcomeExperienceComposer.sanitizeSymbol(item.symbol)
+                )
+            }
+
+            guard suggestions.count == 3 else { return nil }
+
+            return WelcomeContent(
+                headline: headline,
+                subline: subline,
+                suggestions: suggestions,
+                isAIGenerated: true
+            )
+        } catch {
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    private static func cleanWelcomeText(_ raw: String, maxLength: Int) -> String {
+        let stripped = String(raw.unicodeScalars.filter { scalar in
+            !(scalar.properties.isEmojiPresentation || scalar.properties.generalCategory == .otherSymbol)
+        })
+        let collapsed = stripped
+            .replacingOccurrences(of: "\n", with: " ")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \"„“”'‚‘*#•"))
+        if collapsed.count <= maxLength {
+            return collapsed
+        }
+        return String(collapsed.prefix(maxLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: - Simulator-Vorschau (nutzt bereits echte Live-Websuche, wenn online!)
 
     #if targetEnvironment(simulator)

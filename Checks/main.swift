@@ -383,6 +383,51 @@ check(
     "Echte Nachrichten-Frage mit heute löst weiterhin Live-Websuche aus"
 )
 
+// 15. Intelligente kurze Chat-Titel & dynamische Begrüßung (v2.10)
+let smartTitle1 = ConversationTitleBuilder.makeSmartFallbackTitle(
+    from: "Erstell mir mal bitte eine Grafik, wo ich meinen Stromverbrauch sehe"
+)
+check(smartTitle1.count <= 26 && !smartTitle1.hasSuffix("…") && !smartTitle1.lowercased().hasPrefix("erstell"), "Smart-Fallback-Titel strippt Füllwörter und passt ohne Abschneiden: \(smartTitle1)")
+
+let smartTitle2 = ConversationTitleBuilder.makeSmartFallbackTitle(
+    from: "Kannst du mir bitte kurz erklären, wie eine Wärmepumpe funktioniert?"
+)
+check(smartTitle2.count <= 26 && !smartTitle2.contains("Kannst du"), "Smart-Fallback-Titel entfernt höflichen Vorspann: \(smartTitle2)")
+
+let sanitizedAI = ConversationTitleBuilder.sanitizeGeneratedTitle("Titel: „Stromzähler Verlauf!“ ⚡️")
+check(sanitizedAI == "Stromzähler Verlauf", "KI-Titel-Sanitizer entfernt Präfix, Anführungszeichen, Satzzeichen & Emojis: \(sanitizedAI ?? "nil")")
+check(ConversationTitleBuilder.sanitizeGeneratedTitle("Neuer Chat") == nil, "Generischer Titel „Neuer Chat“ wird abgewiesen")
+
+let sanitizedLong = ConversationTitleBuilder.sanitizeGeneratedTitle("Sehr langer Titel über den jährlichen Stromverbrauch im gesamten Haus")
+check((sanitizedLong?.count ?? 99) <= 26 && !(sanitizedLong?.hasSuffix("…") ?? true), "Zu langer KI-Titel wird sauber an Wortgrenze ohne Auslassungszeichen begrenzt: \(sanitizedLong ?? "nil")")
+
+let morningDate = testCal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 8, minute: 15))!
+let nightDate = testCal.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 23, minute: 30))!
+check(WelcomeDayPart.from(date: morningDate, calendar: testCal) == .morning, "08:15 wird als Morgen erkannt")
+check(WelcomeDayPart.from(date: nightDate, calendar: testCal) == .lateNight, "23:30 wird als Nacht erkannt")
+
+let morningWelcome = WelcomeExperienceComposer.makeImmediateWelcome(
+    now: morningDate,
+    calendar: testCal,
+    project: nil,
+    preset: .general,
+    recentChatTitles: ["Stromzähler Verlauf"],
+    seed: 0
+)
+check(morningWelcome.suggestions.count == 3, "Welcome liefert exakt 3 Vorschläge")
+check(morningWelcome.suggestions.first?.title.contains("Stromzähler Verlauf") == true, "Welcome knüpft intelligent an jüngstes Chat-Thema an: \(morningWelcome.suggestions.first?.title ?? "")")
+
+let projectWelcome = WelcomeExperienceComposer.makeImmediateWelcome(
+    now: morningDate,
+    calendar: testCal,
+    project: project,
+    preset: .general,
+    recentChatTitles: ["Dachplanung"],
+    seed: 1
+)
+check(projectWelcome.headline.contains("Hausbau") && projectWelcome.suggestions.count == 3, "Projekt-Welcome bezieht sich direkt auf das aktive Projekt")
+check(WelcomeExperienceComposer.sanitizeSymbol("nicht-existent") == "lightbulb", "Unbekanntes SF Symbol fällt sicher auf lightbulb zurück")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

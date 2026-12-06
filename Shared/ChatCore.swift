@@ -1506,6 +1506,406 @@ public enum ConversationTitleBuilder {
         }
         return prefix.trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
+
+    private static let fillerPrefixes: [String] = [
+        "kannst du mir bitte mal ", "kannst du mir mal bitte ", "kannst du mir bitte ",
+        "kannst du mir mal ", "kannst du mir ", "kannst du bitte ", "kannst du ",
+        "könntest du mir bitte ", "könntest du mir ", "könntest du ",
+        "erstell mir mal bitte eine ", "erstell mir mal bitte einen ", "erstell mir mal bitte ein ",
+        "erstell mir mal bitte ", "erstelle mir bitte eine ", "erstelle mir bitte einen ",
+        "erstelle mir bitte ", "erstell mir bitte ", "erstell mir mal ", "erstelle mir ",
+        "mach mir mal bitte ", "mach mir bitte ", "schreib mir mal bitte ", "schreib mir bitte ",
+        "schreibe mir bitte ", "sag mir mal bitte ", "sag mir bitte ", "sag mir mal ",
+        "erkläre mir bitte kurz ", "erkläre mir bitte ", "erkläre mir mal ", "erkläre mir ",
+        "erklär mir bitte ", "erklär mir mal ", "erklär mir ",
+        "ich hätte gerne ", "ich möchte gerne ", "ich möchte ", "ich brauche ",
+        "ich habe eine frage zu ", "ich habe eine frage über ", "ich habe eine frage ",
+        "gib mir bitte ", "gib mir mal ", "gib mir ", "zeig mir bitte ", "zeig mir mal ", "zeig mir ",
+        "bitte erstelle ", "bitte erstell ", "bitte schreibe ", "bitte schreib ", "bitte erkläre ", "bitte "
+    ]
+
+    /// Erzeugt sofort einen knackigen, kurzen Übergangs-Titel (max. 26 Zeichen, ohne Füllwörter),
+    /// der in der Seitenleiste sauber ohne Abschneiden lesbar bleibt, bis die On-Device-KI den finalen Titel wählt.
+    public static func makeSmartFallbackTitle(
+        from firstPrompt: String,
+        fallbackAttachmentName: String? = nil,
+        maxLength: Int = 26
+    ) -> String {
+        let cleaned = firstPrompt
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+
+        var text = cleaned
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \"„“'‚‘-–—•*#"))
+
+        if text.isEmpty {
+            if let fallback = fallbackAttachmentName?.trimmingCharacters(in: .whitespacesAndNewlines), !fallback.isEmpty {
+                let stem = (fallback as NSString).deletingPathExtension
+                let chosen = stem.isEmpty ? fallback : stem
+                return clampWithoutEllipsis(chosen, maxLength: maxLength)
+            }
+            return ChatConversation.defaultTitle
+        }
+
+        // Typische gesprochene oder höfliche Füll-Anfänge entfernen, damit sofort das Kernthema sichtbar ist.
+        var lower = text.lowercased()
+        for prefix in fillerPrefixes {
+            if lower.hasPrefix(prefix), text.count > prefix.count + 4 {
+                text = String(text.dropFirst(prefix.count))
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " ,.:;-–—"))
+                lower = text.lowercased()
+                break
+            }
+        }
+
+        // Nebensätze nach Komma oder Fragezeichen für den Kurz-Titel abtrennen, falls davor schon Substanz steht.
+        for sep in ["?", "!", ",", " – ", " - "] {
+            if let range = text.range(of: sep) {
+                let before = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if before.count >= 6 {
+                    text = before
+                    break
+                }
+            }
+        }
+
+        // Ersten Buchstaben sauber groß schreiben.
+        if let first = text.first {
+            text = String(first).uppercased() + text.dropFirst()
+        }
+
+        return clampWithoutEllipsis(text, maxLength: maxLength)
+    }
+
+    /// Bereinigt einen von Apples On-Device-Modell generierten Chat-Titel auf max. 26 Zeichen –
+    /// ohne Anführungszeichen, ohne „Titel:“-Vorspann, ohne Satzzeichen am Ende und ohne Abschneiden.
+    public static func sanitizeGeneratedTitle(_ raw: String, maxLength: Int = 26) -> String? {
+        var text = raw
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+
+        let labelPrefixes = ["titel:", "chat-titel:", "chattitel:", "thema:", "title:"]
+        for prefix in labelPrefixes {
+            if text.lowercased().hasPrefix(prefix) {
+                text = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+
+        // Emojis & störende Sonderzeichen entfernen
+        text = String(text.unicodeScalars.filter { scalar in
+            !(scalar.properties.isEmojiPresentation || scalar.properties.generalCategory == .otherSymbol)
+        })
+
+        text = text
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \"„“”'‚‘`´*#•-–—.:;!?()[]"))
+
+        guard text.count >= 2 else { return nil }
+
+        let invalidGenerics: Set<String> = [
+            "neuer chat", "chat", "titel", "frage", "antwort", "gespräch", "unterhaltung", "thema"
+        ]
+        if invalidGenerics.contains(text.lowercased()) {
+            return nil
+        }
+
+        if let first = text.first {
+            text = String(first).uppercased() + text.dropFirst()
+        }
+
+        return clampWithoutEllipsis(text, maxLength: maxLength)
+    }
+
+    private static func clampWithoutEllipsis(_ text: String, maxLength: Int) -> String {
+        let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:!?-–—"))
+        guard trimmed.count > maxLength else { return trimmed }
+
+        let words = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        var built = ""
+        for word in words {
+            let candidate = built.isEmpty ? word : "\(built) \(word)"
+            if candidate.count <= maxLength {
+                built = candidate
+            } else {
+                break
+            }
+        }
+
+        let stopEndings: Set<String> = ["und", "oder", "für", "mit", "von", "zu", "zum", "zur", "der", "die", "das", "ein", "eine", "in", "im", "am", "an", "wo", "wie"]
+        var finalWords = built.split(whereSeparator: \.isWhitespace).map(String.init)
+        while finalWords.count > 1, let last = finalWords.last, stopEndings.contains(last.lowercased()) {
+            finalWords.removeLast()
+        }
+
+        let joined = finalWords.joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:!?-–—"))
+        if !joined.isEmpty {
+            return joined
+        }
+        return String(trimmed.prefix(maxLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+// MARK: - Dynamische, tageszeit- & kontextabhängige Begrüßung + intelligente Vorschläge
+
+public struct WelcomeSuggestion: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let title: String
+    public let prompt: String
+    public let symbol: String
+
+    public init(id: String = UUID().uuidString, title: String, prompt: String, symbol: String) {
+        self.id = id
+        self.title = title
+        self.prompt = prompt
+        self.symbol = symbol
+    }
+}
+
+public struct WelcomeContent: Sendable, Equatable {
+    public let headline: String
+    public let subline: String?
+    public let suggestions: [WelcomeSuggestion]
+    public let isAIGenerated: Bool
+
+    public init(
+        headline: String,
+        subline: String? = nil,
+        suggestions: [WelcomeSuggestion],
+        isAIGenerated: Bool = false
+    ) {
+        self.headline = headline
+        self.subline = subline
+        self.suggestions = suggestions
+        self.isAIGenerated = isAIGenerated
+    }
+}
+
+public enum WelcomeDayPart: String, Sendable, Equatable {
+    case morning      // 05:00 – 10:59
+    case midday       // 11:00 – 13:59
+    case afternoon    // 14:00 – 17:59
+    case evening      // 18:00 – 21:59
+    case lateNight    // 22:00 – 04:59
+
+    public static func from(date: Date, calendar: Calendar = .current) -> WelcomeDayPart {
+        let hour = calendar.component(.hour, from: date)
+        switch hour {
+        case 5..<11: return .morning
+        case 11..<14: return .midday
+        case 14..<18: return .afternoon
+        case 18..<22: return .evening
+        default: return .lateNight
+        }
+    }
+
+    public var germanLabel: String {
+        switch self {
+        case .morning: "Morgen"
+        case .midday: "Mittag"
+        case .afternoon: "Nachmittag"
+        case .evening: "Abend"
+        case .lateNight: "später Abend / Nacht"
+        }
+    }
+}
+
+public enum WelcomeExperienceComposer {
+    public static let allowedSymbols: Set<String> = [
+        "lightbulb", "chart.line.uptrend.xyaxis", "wand.and.stars", "book.closed",
+        "checklist", "terminal", "sun.max", "moon.stars", "cup.and.saucer",
+        "bolt", "doc.text", "fork.knife", "map", "pencil.and.outline",
+        "magnifyingglass", "bubble.left.and.text.bubble.right", "sparkles", "clock", "folder"
+    ]
+
+    public static func sanitizeSymbol(_ raw: String, fallback: String = "lightbulb") -> String {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return allowedSymbols.contains(cleaned) ? cleaned : fallback
+    }
+
+    /// Erzeugt sofort (< 1 ms) eine markante, tageszeit-, projekt- und verlaufsabhängige Begrüßung samt 3 klugen Vorschlägen.
+    public static func makeImmediateWelcome(
+        now: Date = Date(),
+        calendar: Calendar = .current,
+        project: ChatProject? = nil,
+        preset: AssistantPreset = .general,
+        recentChatTitles: [String] = [],
+        seed: Int = 0
+    ) -> WelcomeContent {
+        let dayPart = WelcomeDayPart.from(date: now, calendar: calendar)
+        let weekday = calendar.component(.weekday, from: now)
+        let isWeekend = (weekday == 1 || weekday == 7)
+        let cleanRecent = recentChatTitles
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != ChatConversation.defaultTitle }
+
+        let pick = abs(seed)
+
+        // 1. Projekt-Modus: persönlicher & klar am Projekt ausgerichtet
+        if let project {
+            let projectHeadlines = [
+                "Weiter an „\(project.name)“.",
+                "Nächster Schritt für \(project.name).",
+                "Frischer Blick auf \(project.name)."
+            ]
+            let headline = projectHeadlines[pick % projectHeadlines.count]
+            let subline = project.hasInstructions
+                ? "Projekt-Anweisungen sind aktiv"
+                : "Alles in diesem Chat gehört zu deinem Projekt"
+
+            var suggestions: [WelcomeSuggestion] = [
+                WelcomeSuggestion(
+                    id: "proj-next",
+                    title: "Nächste Schritte planen",
+                    prompt: "Hilf mir, die 3 wichtigsten nächsten Schritte für mein Projekt „\(project.name)“ klar zu priorisieren.",
+                    symbol: "checklist"
+                ),
+                WelcomeSuggestion(
+                    id: "proj-review",
+                    title: "Kritischer Blick auf den Stand",
+                    prompt: "Welche offenen Fragen oder Risiken sollten wir bei „\(project.name)“ als Nächstes klären?",
+                    symbol: "lightbulb"
+                )
+            ]
+            if let latest = cleanRecent.first {
+                suggestions.append(
+                    WelcomeSuggestion(
+                        id: "proj-recent",
+                        title: "An „\(latest)“ anknüpfen",
+                        prompt: "Knüpfe an unseren letzten Chat „\(latest)“ an und schlage mir konkrete nächste Schritte vor.",
+                        symbol: "bubble.left.and.text.bubble.right"
+                    )
+                )
+            } else {
+                suggestions.append(
+                    WelcomeSuggestion(
+                        id: "proj-ideas",
+                        title: "Frische Ideen sammeln",
+                        prompt: "Gib mir 5 frische, praxistaugliche Ideen, wie ich „\(project.name)“ heute sinnvoll voranbringe.",
+                        symbol: "wand.and.stars"
+                    )
+                )
+            }
+            return WelcomeContent(headline: headline, subline: subline, suggestions: suggestions, isAIGenerated: false)
+        }
+
+        // 2. Freier Chat: markante, abwechslungsreiche Tageszeit- & Wochenend-Sprüche
+        let headlines: [String]
+        let defaultSubline: String
+        switch dayPart {
+        case .morning:
+            headlines = isWeekend
+                ? ["Guten Morgen. Ruhiger Start?", "Wochenend-Morgen. Was liegt an?", "Kaffee bereit – leg los."]
+                : ["Guten Morgen. Was steht an?", "Neuer Tag, klarer Kopf.", "Womit starten wir heute?"]
+            defaultSubline = isWeekend ? "Entspannt denken – 100 % lokal" : "Dein lokaler Start in den Tag"
+        case .midday:
+            headlines = [
+                "Halbzeit. Woran arbeitest du?",
+                "Kurz was klären?",
+                "Bereit für den nächsten Gedanken."
+            ]
+            defaultSubline = "Direkt auf deinem Gerät"
+        case .afternoon:
+            headlines = isWeekend
+                ? ["Schöner Nachmittag. Eine Idee?", "Wochenend-Projekt im Kopf?", "Woran tüftelst du gerade?"]
+                : ["Woran tüftelst du gerade?", "Nachmittags-Schub gefällig?", "Sag einfach, was ansteht."]
+            defaultSubline = "Privat & sofort startklar"
+        case .evening:
+            headlines = [
+                "Guten Abend. Was beschäftigt dich?",
+                "Feierabend – Zeit für gute Ideen.",
+                "Noch ein Gedanke zum Abend?"
+            ]
+            defaultSubline = "Ruhig, direkt und lokal"
+        case .lateNight:
+            headlines = [
+                "Noch wach? Leg einfach los.",
+                "Späte Gedanken, klar sortiert.",
+                "Nachtschicht – was geht dir durch den Kopf?"
+            ]
+            defaultSubline = "Leise & 100 % auf deinem Gerät"
+        }
+
+        let headline = headlines[pick % headlines.count]
+        var suggestions: [WelcomeSuggestion] = []
+
+        // Wenn es bereits kürzliche Chats gibt, 1 smarten Weiterdenken-Vorschlag einbauen!
+        if let latest = cleanRecent.first {
+            suggestions.append(
+                WelcomeSuggestion(
+                    id: "recent-followup",
+                    title: "Zu „\(latest)“ weiterdenken",
+                    prompt: "Schau kurz in unseren letzten Chat „\(latest)“ – lass uns dort anknüpfen und das Thema sinnvoll weiterführen.",
+                    symbol: "bubble.left.and.text.bubble.right"
+                )
+            )
+        }
+
+        // Tageszeit-passender kreativer Impuls
+        let contextualIdea: WelcomeSuggestion
+        switch dayPart {
+        case .morning:
+            contextualIdea = WelcomeSuggestion(
+                id: "day-morning",
+                title: "Tag in 3 Prioritäten ordnen",
+                prompt: "Hilf mir, meinen heutigen Tag in 3 klare Prioritäten zu strukturieren – frag mich zuerst kurz, was heute ansteht.",
+                symbol: "sun.max"
+            )
+        case .midday:
+            contextualIdea = WelcomeSuggestion(
+                id: "day-midday",
+                title: "Zahlen schnell als Grafik plotten",
+                prompt: "Ich möchte dir gleich ein paar Messwerte nennen – mach daraus direkt eine übersichtliche Grafik mit Verlauf.",
+                symbol: "chart.line.uptrend.xyaxis"
+            )
+        case .afternoon:
+            contextualIdea = WelcomeSuggestion(
+                id: "day-afternoon",
+                title: "Daten auswerten oder rechnen",
+                prompt: "Schreib mir ein kurzes Python-Skript oder erstelle eine Grafik, um meine Daten sauber auszuwerten – frag mich kurz, welche Werte ich habe.",
+                symbol: "chart.line.uptrend.xyaxis"
+            )
+        case .evening:
+            contextualIdea = WelcomeSuggestion(
+                id: "day-evening",
+                title: "Schnelle Idee fürs Abendessen",
+                prompt: "Schlag mir 3 unkomplizierte, frische Abendessen-Ideen unter 25 Minuten vor.",
+                symbol: "fork.knife"
+            )
+        case .lateNight:
+            contextualIdea = WelcomeSuggestion(
+                id: "day-night",
+                title: "Gedanken kurz sortieren",
+                prompt: "Ich möchte kurz ein paar Gedanken aus dem Kopf bekommen – fasse mir danach alles ruhig in 3 klaren Punkten zusammen.",
+                symbol: "moon.stars"
+            )
+        }
+        suggestions.append(contextualIdea)
+
+        // Auffüllen auf exakt 3 Vorschläge aus dem gewählten Antwortstil
+        for starter in preset.starters where suggestions.count < 3 {
+            suggestions.append(
+                WelcomeSuggestion(
+                    id: starter.id,
+                    title: starter.title,
+                    prompt: starter.prompt,
+                    symbol: sanitizeSymbol(starter.symbol)
+                )
+            )
+        }
+
+        return WelcomeContent(
+            headline: headline,
+            subline: defaultSubline,
+            suggestions: Array(suggestions.prefix(3)),
+            isAIGenerated: false
+        )
+    }
 }
 
 // MARK: - Kontextfenster-Schutz (Token-Schätzung & sauberes Kürzen)

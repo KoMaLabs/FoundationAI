@@ -14,11 +14,17 @@ final class ChatStore {
     var isGenerating: Bool = false
     var generationPhase: GenerationPhase = .idle
     var contextNotice: String?
+    var welcomeContent: WelcomeContent = WelcomeExperienceComposer.makeImmediateWelcome()
+    var isRefreshingWelcome: Bool = false
 
     let voice = VoiceService()
     let network = NetworkMonitor()
 
     private var generationTask: Task<Void, Never>?
+    private var welcomeTask: Task<Void, Never>?
+    private var titleTask: Task<Void, Never>?
+    private var manuallyRenamedIDs: Set<UUID> = []
+    private var welcomeSeed: Int = Int.random(in: 0..<1000)
     private let service = FoundationAIService.shared
     private let storageDirectory: URL
 
@@ -39,6 +45,7 @@ final class ChatStore {
 
         refreshDiagnostics()
         prewarmCurrentContext()
+        refreshWelcomeExperience(forceNew: false)
     }
 
     // MARK: - Aktive Zustände
@@ -143,6 +150,9 @@ final class ChatStore {
         conversations[idx].projectID = projectID
         saveConversations()
         prewarmCurrentContext()
+        if conversationID == activeConversationID && conversations[idx].isEmpty {
+            refreshWelcomeExperience(forceNew: true)
+        }
     }
 
     // MARK: - Chats verwalten
@@ -154,6 +164,9 @@ final class ChatStore {
         activeConversationID = id
         contextNotice = nil
         prewarmCurrentContext()
+        if activeConversation?.isEmpty == true {
+            refreshWelcomeExperience(forceNew: false)
+        }
     }
 
     @discardableResult
@@ -166,6 +179,7 @@ final class ChatStore {
             if let presetID {
                 setPreset(presetID, for: current.id)
             }
+            refreshWelcomeExperience(forceNew: true)
             return activeConversation ?? current
         }
 
@@ -177,6 +191,7 @@ final class ChatStore {
         activeConversationID = newConvo.id
         saveConversations()
         prewarmCurrentContext()
+        refreshWelcomeExperience(forceNew: true)
         return newConvo
     }
 
@@ -186,6 +201,78 @@ final class ChatStore {
         conversations[idx].presetID = presetID
         saveConversations()
         prewarmCurrentContext()
+        if conversations[idx].isEmpty && conversations[idx].id == activeConversationID {
+            refreshWelcomeExperience(forceNew: true)
+        }
+    }
+
+    /// Aktualisiert Begrüßung & Vorschläge sofort (tageszeit-, projekt- und verlaufsabhängig)
+    /// und veredelt sie auf echten Apple-Intelligence-Geräten 100 % lokal per On-Device-KI.
+    func refreshWelcomeExperience(forceNew: Bool = false) {
+        welcomeTask?.cancel()
+        welcomeTask = nil
+
+        if forceNew {
+            welcomeSeed &+= 1
+        }
+
+        let now = Date()
+        let project = activeProject
+        let preset = activePreset
+        let recentTitles = recentTopicTitles(forProjectID: project?.id)
+
+        welcomeContent = WelcomeExperienceComposer.makeImmediateWelcome(
+            now: now,
+            project: project,
+            preset: preset,
+            recentChatTitles: recentTitles,
+            seed: welcomeSeed
+        )
+
+        guard activeConversation?.isEmpty ?? true,
+              diagnostics.status == .ready,
+              !isGenerating else {
+            isRefreshingWelcome = false
+            return
+        }
+
+        isRefreshingWelcome = true
+        let expectedConversationID = activeConversationID
+        let expectedProjectID = project?.id
+        let expectedPresetID = preset.id
+
+        welcomeTask = Task { [weak self] in
+            guard let self else { return }
+            let generated = await self.service.generateWelcomeExperience(
+                now: now,
+                project: project,
+                preset: preset,
+                recentChatTitles: recentTitles
+            )
+            guard !Task.isCancelled else { return }
+            self.isRefreshingWelcome = false
+            guard let generated,
+                  self.activeConversationID == expectedConversationID,
+                  self.activeConversation?.isEmpty == true,
+                  self.activeProject?.id == expectedProjectID,
+                  self.activePreset.id == expectedPresetID else {
+                return
+            }
+            self.welcomeContent = generated
+        }
+    }
+
+    private func recentTopicTitles(forProjectID projectID: UUID?) -> [String] {
+        let sorted = ConversationFilter.filterAndSort(conversations, query: "", projectID: projectID)
+        let titles = sorted
+            .filter { !$0.isEmpty && $0.title != ChatConversation.defaultTitle }
+            .prefix(4)
+            .map(\.title)
+        if !titles.isEmpty { return titles }
+        return ConversationFilter.filterAndSort(conversations, query: "")
+            .filter { !$0.isEmpty && $0.title != ChatConversation.defaultTitle }
+            .prefix(4)
+            .map(\.title)
     }
 
     func setLinkedConversations(_ ids: [UUID], for conversationID: UUID? = nil) {
@@ -205,6 +292,7 @@ final class ChatStore {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let idx = conversations.firstIndex(where: { $0.id == id }) else { return }
+        manuallyRenamedIDs.insert(id)
         conversations[idx].title = trimmed
         conversations[idx].didAutoRename = true
         saveConversations()
@@ -251,6 +339,7 @@ final class ChatStore {
         activeConversationID = fresh.id
         contextNotice = nil
         saveConversations()
+        refreshWelcomeExperience(forceNew: true)
     }
 
     func updatePreferences(_ mutate: (inout ChatPreferences) -> Void) {
@@ -276,7 +365,10 @@ final class ChatStore {
                 ChatMessage(role: .user, text: "Bild erstellt: \(trimmedHint)")
             )
             if !conversations[idx].didAutoRename {
-                conversations[idx].title = ConversationTitleBuilder.makeTitle(from: trimmedHint, fallbackAttachmentName: attachment.displayName)
+                conversations[idx].title = ConversationTitleBuilder.makeSmartFallbackTitle(
+                    from: trimmedHint,
+                    fallbackAttachmentName: attachment.displayName
+                )
                 conversations[idx].didAutoRename = true
             }
         } else if !conversations[idx].didAutoRename {
@@ -306,6 +398,9 @@ final class ChatStore {
         let prompt = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!prompt.isEmpty || !attachments.isEmpty), !isGenerating else { return }
 
+        welcomeTask?.cancel()
+        welcomeTask = nil
+        isRefreshingWelcome = false
         voice.stopSpeaking()
         refreshDiagnostics()
 
@@ -344,8 +439,9 @@ final class ChatStore {
         conversations[idx].messages.append(placeholderAssistant)
         conversations[idx].updatedAt = Date()
 
-        if !conversations[idx].didAutoRename {
-            conversations[idx].title = ConversationTitleBuilder.makeTitle(
+        let shouldGenerateAITitle = !conversations[idx].didAutoRename
+        if shouldGenerateAITitle {
+            conversations[idx].title = ConversationTitleBuilder.makeSmartFallbackTitle(
                 from: prompt,
                 fallbackAttachmentName: attachments.first?.displayName
             )
@@ -366,7 +462,8 @@ final class ChatStore {
             presetID: conversations[idx].presetID,
             project: project(for: conversations[idx].projectID),
             // Niemals ungefragt vorlesen – nur wenn der Nutzer Auto-Vorlesen bewusst aktiviert hat!
-            autoSpeakReply: preferences.autoSpeakVoiceReplies
+            autoSpeakReply: preferences.autoSpeakVoiceReplies,
+            generateSmartTitleAfterReply: shouldGenerateAITitle
         )
     }
 
@@ -405,7 +502,8 @@ final class ChatStore {
             explicitReferencedChats: referencedConvos,
             presetID: conversations[idx].presetID,
             project: project(for: conversations[idx].projectID),
-            autoSpeakReply: preferences.autoSpeakVoiceReplies
+            autoSpeakReply: preferences.autoSpeakVoiceReplies,
+            generateSmartTitleAfterReply: false
         )
     }
 
@@ -443,7 +541,8 @@ final class ChatStore {
         explicitReferencedChats: [ChatConversation],
         presetID: String,
         project: ChatProject?,
-        autoSpeakReply: Bool
+        autoSpeakReply: Bool,
+        generateSmartTitleAfterReply: Bool
     ) {
         let creativity = preferences.creativity
         let globalCustom = preferences.customInstructions
@@ -528,6 +627,15 @@ final class ChatStore {
                 self.saveConversations()
                 AppHaptics.success(enabled: self.preferences.hapticsEnabled)
 
+                if generateSmartTitleAfterReply && !outcome.finalText.isEmpty {
+                    self.scheduleSmartTitleGeneration(
+                        conversationID: conversationID,
+                        firstUserPrompt: prompt,
+                        firstAssistantReply: finalBody,
+                        projectName: project?.name
+                    )
+                }
+
                 if shouldNotifyBackground && !outcome.finalText.isEmpty {
                     await BackgroundCompletionService.shared.notifyReplyReadyIfInBackground(
                         chatTitle: chatTitle,
@@ -568,6 +676,34 @@ final class ChatStore {
                 AppHaptics.warning(enabled: self.preferences.hapticsEnabled)
                 BackgroundCompletionService.shared.endBackgroundProtection()
             }
+        }
+    }
+
+    private func scheduleSmartTitleGeneration(
+        conversationID: UUID,
+        firstUserPrompt: String,
+        firstAssistantReply: String,
+        projectName: String?
+    ) {
+        guard !manuallyRenamedIDs.contains(conversationID) else { return }
+        titleTask?.cancel()
+        titleTask = Task { [weak self] in
+            guard let self else { return }
+            guard let generated = await self.service.generateConversationTitle(
+                firstUserPrompt: firstUserPrompt,
+                firstAssistantReply: firstAssistantReply,
+                projectName: projectName
+            ) else {
+                return
+            }
+            guard !Task.isCancelled,
+                  !self.manuallyRenamedIDs.contains(conversationID),
+                  let idx = self.conversations.firstIndex(where: { $0.id == conversationID }) else {
+                return
+            }
+            self.conversations[idx].title = generated
+            self.conversations[idx].didAutoRename = true
+            self.saveConversations()
         }
     }
 

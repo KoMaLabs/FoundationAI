@@ -118,12 +118,17 @@ struct ChatView: View {
                 if messages.isEmpty {
                     MinimalWelcomeView(
                         activeProject: activeProject,
-                        activePreset: store.activePreset,
+                        welcome: store.welcomeContent,
+                        isRefreshing: store.isRefreshingWelcome,
                         canChat: store.diagnostics.status.canChat,
+                        hapticsEnabled: store.preferences.hapticsEnabled,
                         onTapPrompt: { prompt in
                             draft = ""
                             composerFocused = false
                             store.sendMessage(prompt)
+                        },
+                        onShuffle: {
+                            store.refreshWelcomeExperience(forceNew: true)
                         }
                     )
                 } else {
@@ -788,80 +793,127 @@ struct ChatView: View {
     }
 }
 
-// MARK: - Minimalistischer Willkommens-Bildschirm (kein KI-Dashboard-Ballast!)
+// MARK: - Markanter, kontextbewusster Willkommens-Bildschirm (100 % lokal)
 
 private struct MinimalWelcomeView: View {
     @Environment(\.theme) private var theme
     let activeProject: ChatProject?
-    let activePreset: AssistantPreset
+    let welcome: WelcomeContent
+    let isRefreshing: Bool
     let canChat: Bool
+    let hapticsEnabled: Bool
     let onTapPrompt: (String) -> Void
+    let onShuffle: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
-                Spacer(minLength: 80)
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 30) {
+                    Spacer(minLength: 28)
 
-                VStack(spacing: 10) {
-                    if let activeProject {
-                        Image(systemName: activeProject.symbol)
-                            .font(.title2.weight(.medium))
-                            .foregroundStyle(theme.projectColor(for: activeProject.accentTag))
-                            .frame(width: 54, height: 54)
-                            .glassEffect(.regular.tint(theme.projectColor(for: activeProject.accentTag).opacity(0.15)), in: .circle)
+                    VStack(spacing: 12) {
+                        if let activeProject {
+                            HStack(spacing: 8) {
+                                Image(systemName: activeProject.symbol)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.projectColor(for: activeProject.accentTag))
+                                Text(activeProject.name)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.text)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                theme.projectSoftColor(for: activeProject.accentTag).opacity(0.85),
+                                in: Capsule()
+                            )
+                        }
 
-                        Text(activeProject.name)
-                            .font(.system(.title, design: .rounded, weight: .semibold))
+                        Text(welcome.headline)
+                            .font(.system(size: 33, weight: .bold, design: .rounded))
+                            .tracking(-0.6)
+                            .lineSpacing(2)
                             .foregroundStyle(theme.text)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
 
-                        if activeProject.hasInstructions {
-                            Text("Projekt-Anweisungen aktiv")
+                        if let subline = welcome.subline, !subline.isEmpty {
+                            Text(subline)
                                 .font(.subheadline)
                                 .foregroundStyle(theme.secondaryText)
+                                .multilineTextAlignment(.center)
+                                .contentTransition(.opacity)
                         }
-                    } else {
-                        Text("Womit starten wir?")
-                            .font(.system(.title2, design: .rounded, weight: .semibold))
-                            .foregroundStyle(theme.text)
                     }
-                }
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
+                    .padding(.horizontal, 26)
+                    .frame(maxWidth: 480)
 
-                // Höchstens 3 luftige, dezente Glass-Vorschläge – verschwinden sofort beim Tippen
-                VStack(spacing: 10) {
-                    ForEach(activePreset.starters.prefix(3)) { starter in
-                        Button {
-                            onTapPrompt(starter.prompt)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: starter.symbol)
-                                    .font(.subheadline)
-                                    .foregroundStyle(theme.secondaryText)
-                                    .frame(width: 22)
-                                Text(starter.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(theme.text)
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(theme.secondaryText.opacity(0.6))
+                    // 3 intelligente, kontextbewusste Liquid-Glass-Vorschläge
+                    VStack(spacing: 11) {
+                        ForEach(welcome.suggestions.prefix(3)) { starter in
+                            Button {
+                                AppHaptics.light(enabled: hapticsEnabled)
+                                onTapPrompt(starter.prompt)
+                            } label: {
+                                HStack(spacing: 13) {
+                                    Image(systemName: starter.symbol)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(theme.accent)
+                                        .frame(width: 24)
+                                    Text(starter.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(theme.text)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(2)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "arrow.up.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(theme.secondaryText.opacity(0.55))
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 15)
+                                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
                             }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 14)
-                            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .buttonStyle(.plain)
+                            .disabled(!canChat)
+                            .opacity(canChat ? 1 : 0.45)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!canChat)
-                        .opacity(canChat ? 1 : 0.45)
                     }
+                    .padding(.horizontal, 22)
+                    .frame(maxWidth: 460)
+
+                    // Dezente Spielerei: per Tipp neue lokale Sprüche & Ideen würfeln
+                    Button {
+                        AppHaptics.light(enabled: hapticsEnabled)
+                        onShuffle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isRefreshing {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            Text(isRefreshing ? "Denkt sich neue Ideen aus…" : "Neue Impulse")
+                                .font(.caption.weight(.medium))
+                        }
+                        .foregroundStyle(theme.secondaryText.opacity(0.8))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRefreshing)
+
+                    Spacer(minLength: 36)
                 }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: 440)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: geo.size.height)
+                .animation(.easeInOut(duration: 0.32), value: welcome)
             }
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
     }
 }
 
