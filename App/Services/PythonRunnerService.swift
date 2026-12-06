@@ -37,6 +37,8 @@ final class PythonRunnerService: NSObject {
     private var isBootstrapped = false
     private var pendingRunContinuation: CheckedContinuation<PythonExecutionResult, Error>?
     private var pendingReadyContinuation: CheckedContinuation<Void, Error>?
+    private var readyTimeoutTask: Task<Void, Never>?
+    private var runTimeoutTask: Task<Void, Never>?
     private var runStartTime = Date()
 
     private override init() {
@@ -81,14 +83,50 @@ final class PythonRunnerService: NSObject {
     }
 
     func clearCache() {
+        cancelPendingOperations(with: CancellationError())
+        tearDownWebView()
         try? FileManager.default.removeItem(at: cacheDirectory)
         try? FileManager.default.createDirectory(at: cacheDirectory, withIntermediateDirectories: true)
+        statusText = "Cache geleert"
+        refreshCacheStatus()
+    }
+
+    /// Bricht ein aktuell laufendes oder hängendes Python-Skript sauber ab und startet die WebKit-Engine beim nächsten Mal frisch.
+    func cancelCurrentRun() {
+        let err = NSError(
+            domain: "PythonRunner",
+            code: 5,
+            userInfo: [NSLocalizedDescriptionKey: "Python-Ausführung wurde abgebrochen."]
+        )
+        cancelPendingOperations(with: err)
+        tearDownWebView()
+        isBusy = false
+        statusText = "Abgebrochen"
+    }
+
+    private func tearDownWebView() {
+        webView?.navigationDelegate = nil
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "pyBridge")
+        webView?.stopLoading()
         webView = nil
         isBootstrapped = false
         isEngineLoaded = false
-        statusText = "Cache geleert"
-        refreshCacheStatus()
+    }
+
+    private func cancelPendingOperations(with error: Error) {
+        readyTimeoutTask?.cancel()
+        readyTimeoutTask = nil
+        runTimeoutTask?.cancel()
+        runTimeoutTask = nil
+
+        if let pending = pendingReadyContinuation {
+            pendingReadyContinuation = nil
+            pending.resume(throwing: error)
+        }
+        if let pending = pendingRunContinuation {
+            pendingRunContinuation = nil
+            pending.resume(throwing: error)
+        }
     }
 
     /// Lädt Python + numpy + matplotlib einmalig vor und speichert sie dauerhaft für den Flugmodus.
@@ -137,8 +175,24 @@ final class PythonRunnerService: NSObject {
             throw NSError(domain: "PythonRunner", code: 2, userInfo: [NSLocalizedDescriptionKey: "Code konnte nicht vorbereitet werden."])
         }
 
+        let timeoutSeconds: Int = isEngineLoaded ? 45 : 90
         let result: PythonExecutionResult = try await withCheckedThrowingContinuation { continuation in
             self.pendingRunContinuation = continuation
+            self.runTimeoutTask?.cancel()
+            self.runTimeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(timeoutSeconds))
+                guard !Task.isCancelled, let self, let pending = self.pendingRunContinuation else { return }
+                self.pendingRunContinuation = nil
+                self.tearDownWebView()
+                pending.resume(
+                    throwing: NSError(
+                        domain: "PythonRunner",
+                        code: 6,
+                        userInfo: [NSLocalizedDescriptionKey: "Die Python-Ausführung hat zu lange gedauert (\(timeoutSeconds) s) und wurde automatisch zurückgesetzt. Bitte prüfe das Skript (z. B. auf Endlosschleifen) oder starte es noch einmal."]
+                    )
+                )
+            }
+
             // Wichtig: `runPythonPayload` ist `async` und gibt ein JS-Promise zurück – `evaluateJavaScript`
             // lehnt Promise-Rückgaben mit „Nicht unterstützter Typ“ ab. Mit `void ...; true;` erhält WebKit
             // sauber `true`, während das echte Ergebnis per `pyBridge.postMessage` ankommt.
@@ -146,6 +200,8 @@ final class PythonRunnerService: NSObject {
                 if let error {
                     Task { @MainActor [weak self] in
                         guard let self, let pending = self.pendingRunContinuation else { return }
+                        self.runTimeoutTask?.cancel()
+                        self.runTimeoutTask = nil
                         self.pendingRunContinuation = nil
                         pending.resume(throwing: error)
                     }
@@ -153,6 +209,8 @@ final class PythonRunnerService: NSObject {
             }
         }
 
+        runTimeoutTask?.cancel()
+        runTimeoutTask = nil
         isEngineLoaded = true
         statusText = "Bereit"
         return result
@@ -161,18 +219,59 @@ final class PythonRunnerService: NSObject {
     private func ensureWebViewReady() async throws {
         if isBootstrapped, webView != nil { return }
 
+        tearDownWebView()
+
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(schemeHandler, forURLScheme: "pylocal")
         config.userContentController.add(self, name: "pyBridge")
 
         let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 10, height: 10), configuration: config)
+        wv.navigationDelegate = self
         self.webView = wv
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             self.pendingReadyContinuation = continuation
+            self.readyTimeoutTask?.cancel()
+            self.readyTimeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(15))
+                guard !Task.isCancelled, let self, let pending = self.pendingReadyContinuation else { return }
+                self.pendingReadyContinuation = nil
+                self.tearDownWebView()
+                pending.resume(
+                    throwing: NSError(
+                        domain: "PythonRunner",
+                        code: 7,
+                        userInfo: [NSLocalizedDescriptionKey: "Die Python-Engine konnte nicht rechtzeitig gestartet werden (Zeitüberschreitung). Bitte tippe einfach noch einmal auf „Ausführen“."]
+                    )
+                )
+            }
             wv.load(URLRequest(url: URL(string: "pylocal://app/index.html")!))
         }
+        readyTimeoutTask?.cancel()
+        readyTimeoutTask = nil
         isBootstrapped = true
+    }
+}
+
+extension PythonRunnerService: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        tearDownWebView()
+        cancelPendingOperations(with: error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        tearDownWebView()
+        cancelPendingOperations(with: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let err = NSError(
+            domain: "PythonRunner",
+            code: 8,
+            userInfo: [NSLocalizedDescriptionKey: "Das System hat die Python-Umgebung im Hintergrund beendet. Tippe einfach noch einmal auf „Ausführen“."]
+        )
+        tearDownWebView()
+        cancelPendingOperations(with: err)
     }
 }
 
@@ -185,6 +284,8 @@ extension PythonRunnerService: WKScriptMessageHandler {
 
         switch type {
         case "pageReady":
+            self.readyTimeoutTask?.cancel()
+            self.readyTimeoutTask = nil
             if let pending = self.pendingReadyContinuation {
                 self.pendingReadyContinuation = nil
                 pending.resume()
@@ -196,6 +297,8 @@ extension PythonRunnerService: WKScriptMessageHandler {
             }
 
         case "result":
+            self.runTimeoutTask?.cancel()
+            self.runTimeoutTask = nil
             guard let pending = self.pendingRunContinuation else { return }
             self.pendingRunContinuation = nil
             let stdout = (body["stdout"] as? String) ?? ""
@@ -217,14 +320,8 @@ extension PythonRunnerService: WKScriptMessageHandler {
         case "fatal":
             let msg = (body["message"] as? String) ?? "Python-Engine konnte nicht geladen werden."
             let err = NSError(domain: "PythonRunner", code: 3, userInfo: [NSLocalizedDescriptionKey: msg])
-            if let pending = self.pendingReadyContinuation {
-                self.pendingReadyContinuation = nil
-                pending.resume(throwing: err)
-            }
-            if let pending = self.pendingRunContinuation {
-                self.pendingRunContinuation = nil
-                pending.resume(throwing: err)
-            }
+            self.tearDownWebView()
+            self.cancelPendingOperations(with: err)
 
         default:
             break
@@ -357,6 +454,15 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
       function post(msg) {
         window.webkit.messageHandlers.pyBridge.postMessage(msg);
       }
+
+      window.onerror = function(message) {
+        post({ type: 'fatal', message: 'Python-Engine-Fehler: ' + String(message) });
+      };
+
+      window.onunhandledrejection = function(event) {
+        const reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Unbekannter Fehler';
+        post({ type: 'fatal', message: 'Python-Engine-Fehler: ' + reason });
+      };
 
       let pyodideInstance = null;
 
@@ -562,7 +668,7 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
         plt.show()
 
     def _fai_sanitize_user_code(src):
-        # Behebt automatisch typische 3B-On-Device-Muster wie `for a, b in strings: a, b = a.split("=")`
+        # Behebt automatisch typische 3B-On-Device-Muster wie "for a, b in strings: a, b = a.split('=')"
         # per sicherem Python-AST, ohne gültigen Python-Code zu verändern.
         import ast
         try:

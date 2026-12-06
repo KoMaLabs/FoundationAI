@@ -2,18 +2,12 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.18 – Großes 7-Feature-Update: LaTeX, Rollende Screenshots, Nachdenkmodus, Auto-Bild, Temporäre Chats, Lokal-Label & Native macOS-App)
+## Übergabe (Stand 2026-12-06, Version 2.19 – Python-Engine-Hänger behoben + 7-Feature-Update & macOS-App)
 
 **Wo wir stehen:**
-- **Version 2.18** setzt alle 7 Punkte aus Konrads Feature-Liste in einem sauberen Durchgang um – getestet mit 127/127 Schnelltests sowie fehlerfreiem iOS- und nativem macOS-Build:
-  1. **Herkunftsanzeige „Lokal“ & „Lokal · Web“** unter jeder Antwort (`🔒 Lokal · …` bzw. `🔒 Lokal · 🌐 Web · …`).
-  2. **Nativer 100-%-Offline-LaTeX-Renderer** (`LatexMathParser`, `LatexMathFormatter`, `MathFormulaView`): echte gestapelte Brüche, Wurzeln, Potenzen/Indizes, Summen, Integrale, Matrizen & Klammern im Chat sowie saubere mathematische Formatierung in Chat-Titeln (auch rückwirkend für bestehende Chats!).
-  3. **Rollende Screenshots („Ganze Seite“)** über Apples `UIScreenshotServiceDelegate` (`RollingScreenshotService.swift`) + PDF-Export für den kompletten Chatverlauf auf iOS & macOS.
-  4. **Automatische Bilderstellung direkt aus dem Chat** (`ImageGenerationIntentDetector`): startet bei Bildwünschen (*„Erstelle ein Bild von …“*, *„Zeichne mir …“*) automatisch Apple Image Playground mit vorbefülltem Motiv – ohne Fehltrigger bei Diagrammen/Python/Bildanalyse.
-  5. **Temporäre Chats** (`isTemporary`): 1-Tipp-Start über das Auge-Symbol (`eye.slash`), niemals gespeichert, unsichtbar für Verlauf & Cross-Chat-Suche, beim Verlassen restlos inkl. Anhängen gelöscht.
-  6. **Nachdenkmodus (Reasoning Mode)** in 4 Stufen (*Aus / Leicht / Mittel / Tief*): nutzt nativ Apples iOS-/macOS-27-API `ContextOptions(reasoningLevel:)` + `capabilities.contains(.reasoning)` mit strukturiertem Fallback.
-  7. **Native macOS-App:** Universelles Multiplatform-Target (`iphoneos iphonesimulator macosx`), `PlatformBridge.swift`, eigene macOS-Sandbox-Entitlements (`Config/FoundationAI-macOS.entitlements`), natives `Settings`-Fenster (`⌘,`), `⌘N` / `⇧⌘N`-Tastaturkürzel & Mac-App-Icon.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.18) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.19** behebt den Python-Start-Hänger (*„Startet Python-Engine…“* → dauerhaftes *„Python führt gerade schon ein Skript aus“*): Ein Backtick im Python-Kommentar innerhalb des JS-Template-Literals blockierte `pageReady` per JS-SyntaxError. Behoben, direkt in Apples JavaScriptCore (`jsc`) verifiziert und mit Timeouts, `WKNavigationDelegate`-Recovery, `window.onerror` sowie einem **„Abbrechen“**-Knopf dauerhaft abgesichert (iOS, iPhone Duo, iPad & macOS).
+- **Version 2.18** brachte alle 7 Wunsch-Features: `🔒 Lokal` / `🔒 Lokal · 🌐 Web`-Fußzeile, nativer Offline-LaTeX-Renderer, rollende „Ganze Seite“-Screenshots + PDF-Export, automatische Bilderstellung per Chat-Anfrage, temporäre Chats, mehrstufiger Nachdenkmodus & native macOS-App.
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.19) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone, iPhone Duo, iPad & Apple-Silicon-MacBook installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -22,7 +16,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.18 auf echten Geräten prüfen (LaTeX-Formeln in Chat & Titeln, rollende „Ganze Seite“-Screenshots, automatische Bilderstellung über Image Playground, temporäre Chats, Nachdenkmodus-Fähigkeit am echten Gerät unter *System- & Modell-Details*, `🔒 Lokal · 🌐 Web`-Fußzeile & native macOS-App) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.19 auf echten Geräten prüfen (Python-Ausführung & „Abbrechen“-Knopf, LaTeX-Formeln in Chat & Titeln, rollende „Ganze Seite“-Screenshots, automatische Bilderstellung über Image Playground, temporäre Chats, Nachdenkmodus-Fähigkeit am echten Gerät unter *System- & Modell-Details*, `🔒 Lokal · 🌐 Web`-Fußzeile & native macOS-App) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -32,6 +26,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.19** Python-Engine-Hänger (*„Startet Python-Engine…“* / `isBusy`-Deadlock) behoben: Backtick-SyntaxError im JS-Template-Literal entfernt (in JavaScriptCore verifiziert), plus Start-/Laufzeit-Timeouts, `WKNavigationDelegate`-Recovery, `window.onerror` & „Abbrechen“-Knopf (Konrad, 2026-12-06).
 - **2.18** Alle 7 Wunsch-Features umgesetzt: `🔒 Lokal` / `🔒 Lokal · 🌐 Web`-Fußzeile, nativer 100-%-Offline-LaTeX-Renderer im Chat & in Chat-Titeln (`LatexMathParser`, `LatexMathFormatter`, `MathFormulaView`), native rollende „Ganze Seite“-Screenshots (`UIScreenshotServiceDelegate` + PDF-Export), automatische Bilderstellung per Chat-Anfrage (`ImageGenerationIntentDetector` → `imagePlaygroundSheet`), temporäre Chats (`isTemporary`), mehrstufiger Nachdenkmodus (nativ iOS/macOS 27 `ContextOptions.ReasoningLevel` + strukturierter Fallback) und native macOS-App (Multiplatform-Target, `PlatformBridge`, Mac-Menüleiste & Sandbox-Entitlements) (Konrad, 2026-12-06).
 - **2.17** Startbildschirm-Vorschläge sachlich & bodenständig umgebaut: sprachlich saubere Überschriften, stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, ein sachlicher On-Device-KI-Folgevorschlag (`temperature: 0.30` + Anti-Poesie-Filter) auf Slot 2 & rotierender Alltags-Pool (Konrad, 2026-12-06).
 - **2.16** Moderne randlose Markdown-Tabelle ohne Kästchen-Kopfzeile & ohne leeren Freiplatz rechts (`ViewThatFits` füllt volle Breite oder scrollt bei sehr breiten Tabellen) sowie Python-Best-Practice für flache Listen + sicherer Python-`ast`-Self-Heal gegen `ValueError: too many values to unpack` (Konrad, 2026-12-06).

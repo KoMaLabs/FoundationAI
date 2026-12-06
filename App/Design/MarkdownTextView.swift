@@ -232,6 +232,13 @@ private struct CodeBlockCard: View {
                     Text(PythonRunnerService.shared.statusText)
                         .font(.caption)
                         .foregroundStyle(theme.secondaryText)
+                    Spacer()
+                    Button("Abbrechen") {
+                        PythonRunnerService.shared.cancelCurrentRun()
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.secondaryText)
+                    .buttonStyle(.plain)
                 }
                 .padding(12)
             } else if let executionError {
