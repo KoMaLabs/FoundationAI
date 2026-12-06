@@ -139,6 +139,8 @@ struct SidebarView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
             }
+            .frame(maxHeight: .infinity)
+            .scrollDismissesKeyboard(.interactively)
 
             // Bündige, großzügige Fußzeile (Einstellungen)
             Button(action: onOpenSettings) {
@@ -158,7 +160,7 @@ struct SidebarView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.bottom, max(10, bottomSafeInset * 0.65))
+            .padding(.bottom, min(24, max(10, bottomSafeInset * 0.65)))
         }
         .alert("Chat umbenennen", isPresented: Binding(
             get: { renamingConversation != nil },

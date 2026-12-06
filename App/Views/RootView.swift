@@ -85,12 +85,17 @@ struct RootView: View {
 
                 // Schwebende Liquid-Glass-Seitenleiste mit nativer konzentrischer Display-Rundung (`ConcentricRectangle`),
                 // sodass der Radius auf iPhone, iPhone Duo (zu & aufgeklappt), iPad und Mac exakt zum Display passt!
+                // Wichtig: Bei eingeblendeter Tastatur steigt `proxy.safeAreaInsets.bottom` stark an (> 80 pt).
+                // Dann darf dieser Wert NICHT als Innenabstand an `SidebarView` weitergegeben werden, sonst
+                // wird die Chat-Liste auf 0 pt zerquetscht und „Einstellungen“ nach oben geschoben!
                 let sidebarShape = ConcentricRectangle(corners: .concentric(minimum: .fixed(18)), isUniform: true)
+                let isKeyboardVisible = proxy.safeAreaInsets.bottom > 80
+                let sidebarBottomInset: CGFloat = isKeyboardVisible ? 6 : min(34, max(12, proxy.safeAreaInsets.bottom))
 
                 SidebarView(
                     store: store,
                     topSafeInset: max(14, proxy.safeAreaInsets.top),
-                    bottomSafeInset: max(12, proxy.safeAreaInsets.bottom),
+                    bottomSafeInset: sidebarBottomInset,
                     showCollapseButton: true,
                     onCollapse: {
                         setSidebar(open: false, isWide: isWide)
