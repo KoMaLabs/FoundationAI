@@ -428,6 +428,20 @@ let projectWelcome = WelcomeExperienceComposer.makeImmediateWelcome(
 check(projectWelcome.headline.contains("Hausbau") && projectWelcome.suggestions.count == 3, "Projekt-Welcome bezieht sich direkt auf das aktive Projekt")
 check(WelcomeExperienceComposer.sanitizeSymbol("nicht-existent") == "lightbulb", "Unbekanntes SF Symbol fällt sicher auf lightbulb zurück")
 
+// 16. Verifizierte Wetter-Links, Minus-Temperaturen & direkte Wetter-Erkennung (v2.11)
+let dresdenURL = WebSearchHeuristics.weatherWebURL(latitude: 51.0504, longitude: 13.7373)
+check(dresdenURL == "https://www.meteoblue.com/de/wetter/woche/51.0504N13.7373E", "Dresden Wetter-Link zeigt exakt auf Koordinaten: \(dresdenURL)")
+let sydneyURL = WebSearchHeuristics.weatherWebURL(latitude: -33.8688, longitude: 151.2093)
+check(sydneyURL.contains("33.8688S151.2093E"), "Südhalbkugel-Wetterlink nutzt korrekt S/E: \(sydneyURL)")
+let nyURL = WebSearchHeuristics.weatherWebURL(latitude: 40.7128, longitude: -74.0060)
+check(nyURL.contains("40.7128N74.0060W"), "Westhalbkugel-Wetterlink nutzt korrekt N/W: \(nyURL)")
+
+check(WebSearchHeuristics.isDirectWeatherLookup(prompt: "Wie ist das Wetter heute?") == true, "Reine Wetterfrage wird als direkter verifizierter Abruf erkannt")
+check(WebSearchHeuristics.isDirectWeatherLookup(prompt: "Dresden") == true, "Orts-Folgeantwort wird als direkter verifizierter Abruf erkannt")
+check(WebSearchHeuristics.isDirectWeatherLookup(prompt: "Was soll ich heute bei dem Wetter anziehen?") == false, "Kleidungs-Beratungsfrage geht weiterhin frei an das lokale Modell")
+check(WebSearchHeuristics.formatTemperature(-0.9) == "−0,9 °C", "Negative Temperatur behält sauberes Minuszeichen & deutsches Komma: \(WebSearchHeuristics.formatTemperature(-0.9))")
+check(WebSearchHeuristics.formatTemperatureExplicitForModel(-1.2).contains("minus 1,2 °C"), "Explizite Modell-Temperatur schreibt minus aus: \(WebSearchHeuristics.formatTemperatureExplicitForModel(-1.2))")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

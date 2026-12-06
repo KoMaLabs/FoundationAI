@@ -349,6 +349,62 @@ public enum WebSearchHeuristics {
         return String(cleaned.prefix(140))
     }
 
+    /// Baut einen weltweit funktionierenden deutschen Direkt-Link auf die konkrete Orts-Wetterseite (meteoblue)
+    /// statt einer allgemeinen API-Startseite.
+    public static func weatherWebURL(latitude: Double, longitude: Double) -> String {
+        let latDir = latitude >= 0 ? "N" : "S"
+        let lonDir = longitude >= 0 ? "E" : "W"
+        let latStr = String(format: "%.4f", abs(latitude))
+        let lonStr = String(format: "%.4f", abs(longitude))
+        return "https://www.meteoblue.com/de/wetter/woche/\(latStr)\(latDir)\(lonStr)\(lonDir)"
+    }
+
+    /// Baut einen direkten Link auf die interaktive Live-Wetterkarte (Windy) für exakt diese Koordinaten.
+    public static func weatherRadarURL(latitude: Double, longitude: Double) -> String {
+        let latStr = String(format: "%.3f", latitude)
+        let lonStr = String(format: "%.3f", longitude)
+        return "https://www.windy.com/\(latStr)/\(lonStr)?\(latStr),\(lonStr),11"
+    }
+
+    /// Unterscheidet reine Wetterabfragen („Wie ist das Wetter heute?“, „Dresden“) von komplexen Beratungsfragen
+    /// („Was soll ich bei dem Wetter anziehen?“, „Lohnt sich eine Radtour?“).
+    public static func isDirectWeatherLookup(prompt: String) -> Bool {
+        let lower = prompt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return false }
+
+        let advisoryCues = [
+            "anziehen", "kleidung", "jacke", "mantel", "outfit", "regenschirm", "schirm",
+            "ausflug", "wander", "radtour", "fahrrad", "joggen", "laufen", "picknick",
+            "grillen", "empfiehl", "tipp", "soll ich", "lohnt sich", "was kann ich",
+            "plan", "reise", "packliste", "gedicht", "geschichte", "schreib", "erklär",
+            "warum", "wieso", "vergleich", "grafik", "diagramm", "python"
+        ]
+        if advisoryCues.contains(where: lower.contains) {
+            return false
+        }
+        return true
+    }
+
+    /// Formatiert Temperaturen im deutschen Format (mit sauberem Minuszeichen und Komma, z. B. „−0,9 °C“).
+    public static func formatTemperature(_ celsius: Double, decimals: Int = 1) -> String {
+        let absFormatted = GermanNumberFormatter.format(abs(celsius), maxDecimals: decimals)
+        if celsius < -0.05 {
+            return "−\(absFormatted) °C"
+        }
+        return "\(absFormatted) °C"
+    }
+
+    /// Formatiert Temperaturen für den Modell-Kontext unmissverständlich (z. B. „minus 0,9 °C (−0,9 °C)“),
+    /// damit kompakte On-Device-Modelle das Minuszeichen niemals verschlucken.
+    public static func formatTemperatureExplicitForModel(_ celsius: Double, decimals: Int = 1) -> String {
+        let formatted = formatTemperature(celsius, decimals: decimals)
+        if celsius < -0.05 {
+            let absFormatted = GermanNumberFormatter.format(abs(celsius), maxDecimals: decimals)
+            return "minus \(absFormatted) °C (\(formatted))"
+        }
+        return formatted
+    }
+
     public static func formatWebContext(sources: [WebSource], extraSummary: String? = nil, maxCharacters: Int = 2200) -> String {
         var blocks: [String] = []
         if let extraSummary, !extraSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

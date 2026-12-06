@@ -447,6 +447,7 @@ final class FoundationAIService: @unchecked Sendable {
 
         var prefetchedWebSummary: String?
         var prefetchedSources: [WebSource] = []
+        var directVerifiedAnswer: String?
 
         if shouldPrefetchWeb {
             await onPhaseChange(.searchingWeb)
@@ -455,12 +456,36 @@ final class FoundationAIService: @unchecked Sendable {
                 prefetchedWebSummary = result.summaryText
             }
             prefetchedSources = result.sources
+            // Bei direkten Wetterabfragen (ohne Beratungs-/Planungsfrage) die 100 % verifizierten
+            // DWD-/Open-Meteo-Messwerte unverfälscht ausgeben – garantiert keine verdrehten Temperaturen
+            // oder verschluckten Minuszeichen durch das kompakte 3B-Modell!
+            if case .weather = webIntent,
+               attachments.isEmpty,
+               WebSearchHeuristics.isDirectWeatherLookup(prompt: prompt),
+               let verified = result.directVerifiedMarkdown,
+               !verified.isEmpty {
+                directVerifiedAnswer = verified
+            }
         } else if !isOnline && webIntent == .currentLocation {
             // Reiner GPS-Standort geht sogar im Flugmodus lokal über CoreLocation!
             let result = await WebSearchService.shared.resolve(intent: .currentLocation, fallbackPrompt: prompt)
             if !result.summaryText.isEmpty {
                 prefetchedWebSummary = result.summaryText
             }
+        }
+
+        if let directVerifiedAnswer {
+            await onPhaseChange(.thinking)
+            await onToken(directVerifiedAnswer)
+            return StreamReplyOutcome(
+                finalText: directVerifiedAnswer,
+                trimmedOlderMessagesCount: 0,
+                usedContextTokensEstimate: ConversationWindowBuilder.estimateTokens(for: directVerifiedAnswer),
+                durationSeconds: Date().timeIntervalSince(startedAt),
+                referencedChatTitles: referencedTitles,
+                webSources: prefetchedSources,
+                charts: []
+            )
         }
 
         await onPhaseChange(.thinking)

@@ -3,14 +3,25 @@ import Foundation
 struct WebSearchResult: Sendable {
     let summaryText: String
     let sources: [WebSource]
+    /// Wenn gesetzt (z. B. bei reinen Wetterabfragen), enthält dies eine 100 % verifizierte,
+    /// direkt aus den Live-Messdaten gebaute deutsche Markdown-Antwort ohne Halluzinations-Risiko.
+    let directVerifiedMarkdown: String?
+
+    init(summaryText: String, sources: [WebSource], directVerifiedMarkdown: String? = nil) {
+        self.summaryText = summaryText
+        self.sources = sources
+        self.directVerifiedMarkdown = directVerifiedMarkdown
+    }
 
     var isEmpty: Bool {
-        summaryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && sources.isEmpty
+        summaryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && sources.isEmpty
+            && (directVerifiedMarkdown?.isEmpty ?? true)
     }
 }
 
 /// Kostenlose Live-Internetsuche ohne API-Key:
-/// - Wetter: Open-Meteo (Geocoding + 3-Tage-Vorhersage auf Deutsch)
+/// - Wetter: Echte DWD-Messstationen (Bright Sky, in Deutschland) + Open-Meteo (DWD ICON / weltweit) inkl. direktem Orts-Wetter-Link
 /// - Aktuelle Nachrichten & Sport: Google News RSS (DE)
 /// - Fakten & Wissen: Wikipedia DE API + DuckDuckGo Instant Answer API
 final class WebSearchService: Sendable {
@@ -132,64 +143,197 @@ final class WebSearchService: Sendable {
             return WebSearchResult(summaryText: "", sources: [])
         }
 
-        do {
-            let (weatherData, _) = try await session.data(from: forecastURL)
-            let forecast = try JSONDecoder().decode(OpenMeteoForecastResponse.self, from: weatherData)
+        // Parallel abrufen: Open-Meteo (weltweit + 3-Tage-Vorhersage) & Bright Sky (echte DWD-Messstation in Deutschland).
+        async let openMeteoTask = fetchOpenMeteo(url: forecastURL)
+        async let dwdTask = fetchBrightSkyDWD(latitude: latitude, longitude: longitude)
 
-            var lines: [String] = ["VERIFIZIERTES LIVE-WETTER (Open-Meteo) für \(placeLabel):"]
-            if let current = forecast.current {
-                let isDay = (current.is_day ?? 1) == 1
-                let condition = Self.wmoDescription(current.weather_code, isDay: isDay)
-                let cloudText = current.cloud_cover.map { ", Bewölkung \($0) %" } ?? ""
-                let daylightText = isDay ? "Tag" : "Nacht / nach Sonnenuntergang"
-                lines.append(
-                    String(
-                        format: "- Aktuell (%@): %.1f °C (gefühlt %.1f °C), %@%@, Wind %.0f km/h, Niederschlag %.1f mm",
-                        daylightText,
-                        current.temperature_2m,
-                        current.apparent_temperature,
-                        condition,
-                        cloudText,
-                        current.wind_speed_10m,
-                        current.precipitation
-                    )
-                )
+        let forecast = await openMeteoTask
+        let dwdObservation = await dwdTask
+
+        guard forecast != nil || dwdObservation != nil else {
+            return WebSearchResult(summaryText: "", sources: [])
+        }
+
+        let displayPlace = shortTitle ?? placeLabel
+        let currentTemp: Double? = dwdObservation?.temperature ?? forecast?.current?.temperature_2m
+        let feelsLikeTemp: Double? = forecast?.current?.apparent_temperature
+        let isDay: Bool = (forecast?.current?.is_day ?? 1) == 1
+        let cloudCover: Int? = dwdObservation?.cloudCover ?? forecast?.current?.cloud_cover
+        let windSpeed: Double? = dwdObservation?.windSpeed ?? forecast?.current?.wind_speed_10m
+        let precipitation: Double? = dwdObservation?.precipitation ?? forecast?.current?.precipitation
+
+        let conditionText: String
+        if let dwdIcon = dwdObservation?.icon {
+            conditionText = Self.brightSkyDescription(icon: dwdIcon, cloudCover: cloudCover, isDay: isDay)
+        } else if let code = forecast?.current?.weather_code {
+            conditionText = Self.wmoDescription(code, isDay: isDay)
+        } else {
+            conditionText = "Aktuelle Daten"
+        }
+
+        let stationAttribution: String
+        if let station = dwdObservation?.stationName, !station.isEmpty {
+            let timeNote = dwdObservation?.localTimeHHMM.map { ", Stand \($0) Uhr" } ?? ""
+            stationAttribution = "DWD-Station \(station)\(timeNote)"
+        } else {
+            stationAttribution = "Open-Meteo Live-Daten"
+        }
+
+        // 1. Prompt-Kontext fürs lokale Modell (mit ausgeschriebenen Minuszeichen gegen 3B-Halluzinationen!)
+        var modelLines: [String] = ["VERIFIZIERTES LIVE-WETTER (\(stationAttribution)) für \(placeLabel):"]
+        if let temp = currentTemp {
+            let tempExplicit = WebSearchHeuristics.formatTemperatureExplicitForModel(temp, decimals: 1)
+            let feelsExplicit = feelsLikeTemp.map {
+                " (gefühlt \(WebSearchHeuristics.formatTemperatureExplicitForModel($0, decimals: 1)))"
+            } ?? ""
+            let cloudText = cloudCover.map { ", Bewölkung \($0) %" } ?? ""
+            let windText = windSpeed.map { ", Wind \(GermanNumberFormatter.format($0, maxDecimals: 0)) km/h" } ?? ""
+            let precipText = precipitation.map { ", Niederschlag \(GermanNumberFormatter.format($0, maxDecimals: 1)) mm" } ?? ""
+            modelLines.append("- Aktuell: \(tempExplicit)\(feelsExplicit), \(conditionText)\(cloudText)\(windText)\(precipText)")
+        }
+
+        // 2. Direkt verifizierte, 100 % exakte deutsche Markdown-Antwort für reine Wetterfragen
+        var mdLines: [String] = [
+            "**Aktuelles Wetter in \(displayPlace)** *(\(stationAttribution))*"
+        ]
+        if let temp = currentTemp {
+            let tempStr = WebSearchHeuristics.formatTemperature(temp, decimals: 1)
+            if let feels = feelsLikeTemp, abs(feels - temp) >= 0.8 {
+                let feelsStr = WebSearchHeuristics.formatTemperature(feels, decimals: 1)
+                mdLines.append("- **Temperatur:** \(tempStr) *(gefühlt \(feelsStr))*")
+            } else {
+                mdLines.append("- **Temperatur:** \(tempStr)")
             }
+        }
 
-            if let daily = forecast.daily {
-                let count = min(daily.time.count, daily.temperature_2m_max.count, daily.temperature_2m_min.count)
+        if let clouds = cloudCover {
+            mdLines.append("- **Wetter:** \(conditionText) *(\(clouds) % Bewölkung)*")
+        } else {
+            mdLines.append("- **Wetter:** \(conditionText)")
+        }
+
+        var extraBullets: [String] = []
+        if let wind = windSpeed {
+            extraBullets.append("**Wind:** \(GermanNumberFormatter.format(wind, maxDecimals: 0)) km/h")
+        }
+        if let precip = precipitation {
+            extraBullets.append("**Niederschlag:** \(GermanNumberFormatter.format(precip, maxDecimals: 1)) mm")
+        }
+        if !extraBullets.isEmpty {
+            mdLines.append("- " + extraBullets.joined(separator: " · "))
+        }
+
+        if let daily = forecast?.daily {
+            let count = min(daily.time.count, daily.temperature_2m_max.count, daily.temperature_2m_min.count)
+            if count > 0 {
+                mdLines.append("")
+                mdLines.append("| Tag | Tiefst | Höchst | Wetter | Regen |")
+                mdLines.append("| --- | ---: | ---: | --- | ---: |")
+
                 for i in 0..<min(3, count) {
                     let dayLabel = i == 0 ? "Heute" : (i == 1 ? "Morgen" : "Übermorgen")
                     let germanDate = GermanDateFormatter.formatISODate(daily.time[i])
-                    let codeText = i < daily.weather_code.count ? Self.wmoDescription(daily.weather_code[i], isDay: true) : ""
-                    let rainText = i < daily.precipitation_probability_max.count
-                        ? ", Regenrisiko \(daily.precipitation_probability_max[i]) %"
-                        : ""
-                    lines.append(
-                        String(
-                            format: "- %@ (%@): Tiefstwert %.0f °C, Höchstwert %.0f °C, %@%@",
-                            dayLabel,
-                            germanDate,
-                            daily.temperature_2m_min[i],
-                            daily.temperature_2m_max[i],
-                            codeText,
-                            rainText
-                        )
-                    )
+                    let codeText = i < daily.weather_code.count ? Self.wmoDescription(daily.weather_code[i], isDay: true) : "–"
+                    let rainVal = i < daily.precipitation_probability_max.count ? "\(daily.precipitation_probability_max[i]) %" : "–"
+                    let minStr = WebSearchHeuristics.formatTemperature(daily.temperature_2m_min[i], decimals: 0)
+                    let maxStr = WebSearchHeuristics.formatTemperature(daily.temperature_2m_max[i], decimals: 0)
+
+                    mdLines.append("| \(dayLabel) (\(germanDate)) | \(minStr) | \(maxStr) | \(codeText) | \(rainVal) |")
+
+                    let minExplicit = WebSearchHeuristics.formatTemperatureExplicitForModel(daily.temperature_2m_min[i], decimals: 0)
+                    let maxExplicit = WebSearchHeuristics.formatTemperatureExplicitForModel(daily.temperature_2m_max[i], decimals: 0)
+                    modelLines.append("- \(dayLabel) (\(germanDate)): Tiefstwert \(minExplicit), Höchstwert \(maxExplicit), \(codeText), Regenrisiko \(rainVal)")
+                }
+            }
+        }
+
+        let summary = modelLines.joined(separator: "\n")
+        let verifiedMarkdown = mdLines.joined(separator: "\n")
+
+        // Echte, direkt funktionierende Orts-Links (zeigen sofort das Wetter für genau diesen Ort statt einer API-Startseite!)
+        let meteoblueURL = WebSearchHeuristics.weatherWebURL(latitude: latitude, longitude: longitude)
+        let windyURL = WebSearchHeuristics.weatherRadarURL(latitude: latitude, longitude: longitude)
+
+        let sources: [WebSource] = [
+            WebSource(
+                title: "Wetter in \(displayPlace)",
+                urlString: meteoblueURL,
+                publisher: "Wetter \(displayPlace) · meteoblue",
+                snippet: modelLines.dropFirst().joined(separator: " | ")
+            ),
+            WebSource(
+                title: "Wetterkarte \(displayPlace)",
+                urlString: windyURL,
+                publisher: "Wetterkarte \(displayPlace)",
+                snippet: stationAttribution
+            )
+        ]
+
+        return WebSearchResult(
+            summaryText: summary,
+            sources: sources,
+            directVerifiedMarkdown: verifiedMarkdown
+        )
+    }
+
+    private func fetchOpenMeteo(url: URL) async -> OpenMeteoForecastResponse? {
+        do {
+            let (weatherData, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            return try JSONDecoder().decode(OpenMeteoForecastResponse.self, from: weatherData)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Fragt die kostenlose, schlüsselfreie DWD-Open-Data-Schnittstelle Bright Sky für echte deutsche Messstationen ab.
+    private func fetchBrightSkyDWD(latitude: Double, longitude: Double) async -> BrightSkyObservation? {
+        // Nur im erweiterten DWD-Abdeckungsbereich (Deutschland + direkte Nachbarregionen) abfragen.
+        guard (46.5...55.5).contains(latitude), (5.5...15.5).contains(longitude),
+              let url = URL(string: "https://api.brightsky.dev/current_weather?lat=\(latitude)&lon=\(longitude)") else {
+            return nil
+        }
+        do {
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 4
+            let (data, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            let decoded = try JSONDecoder().decode(BrightSkyCurrentResponse.self, from: data)
+            guard let w = decoded.weather, let temp = w.temperature else { return nil }
+
+            let primarySource = decoded.sources?.first(where: { $0.id == w.source_id }) ?? decoded.sources?.first
+            // Nur nutzen, wenn die DWD-Messstation wirklich in der Nähe liegt (< 45 km).
+            if let dist = primarySource?.distance, dist > 45_000 {
+                return nil
+            }
+
+            var hhmm: String?
+            if let ts = w.timestamp {
+                let iso = ISO8601DateFormatter()
+                iso.formatOptions = [.withInternetDateTime]
+                if let date = iso.date(from: ts) {
+                    let df = DateFormatter()
+                    df.locale = Locale(identifier: "de_DE")
+                    df.dateFormat = "HH:mm"
+                    hhmm = df.string(from: date)
                 }
             }
 
-            let summary = lines.joined(separator: "\n")
-            let titleName = shortTitle ?? placeLabel
-            let source = WebSource(
-                title: "Wetter in \(titleName)",
-                urlString: "https://open-meteo.com/",
-                publisher: "Open-Meteo",
-                snippet: lines.dropFirst().joined(separator: " | ")
+            return BrightSkyObservation(
+                temperature: temp,
+                cloudCover: w.cloud_cover,
+                windSpeed: w.wind_speed_10 ?? w.wind_speed_30 ?? w.wind_speed_60,
+                precipitation: w.precipitation_60 ?? w.precipitation_10,
+                icon: w.icon,
+                stationName: primarySource?.station_name,
+                localTimeHHMM: hhmm
             )
-            return WebSearchResult(summaryText: summary, sources: [source])
         } catch {
-            return WebSearchResult(summaryText: "", sources: [])
+            return nil
         }
     }
 
@@ -345,18 +489,40 @@ final class WebSearchService: Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static func brightSkyDescription(icon: String, cloudCover: Int?, isDay: Bool) -> String {
+        switch icon {
+        case "clear-day": return "Sonnig / Klar"
+        case "clear-night": return "Klarer Nachthimmel"
+        case "partly-cloudy-day": return "Teilweise bewölkt"
+        case "partly-cloudy-night": return "Teilweise bewölkt (Nacht)"
+        case "cloudy":
+            if let c = cloudCover, c >= 85 { return "Stark bewölkt / Bedeckt" }
+            return "Bewölkt"
+        case "fog": return "Nebel"
+        case "wind": return "Windig"
+        case "rain": return "Regen"
+        case "sleet": return "Schneeregen"
+        case "snow": return "Schneefall"
+        case "hail": return "Hagel"
+        case "thunderstorm": return "Gewitter"
+        default: return isDay ? "Wechselhaft" : "Bewölkt"
+        }
+    }
+
     private static func wmoDescription(_ code: Int, isDay: Bool) -> String {
         switch code {
         case 0: isDay ? "Sonnig / Klar" : "Klarer Nachthimmel"
         case 1: isDay ? "Überwiegend sonnig" : "Überwiegend klar"
         case 2: "Teilweise bewölkt"
         case 3: "Stark bewölkt / Bedeckt"
-        case 45, 48: "Nebel"
+        case 45: "Nebel"
+        case 48: "Reifnebel"
         case 51, 53, 55: "Nieselregen"
         case 56, 57: "Gefrierender Nieselregen"
         case 61, 63, 65: "Regen"
         case 66, 67: "Gefrierender Regen"
-        case 71, 73, 75, 77: "Schneefall"
+        case 71, 73, 75: "Schneefall"
+        case 77: "Schneegriesel"
         case 80, 81, 82: "Regenschauer"
         case 85, 86: "Schneeschauer"
         case 95: "Gewitter"
@@ -364,6 +530,38 @@ final class WebSearchService: Sendable {
         default: "Wechselhaft"
         }
     }
+}
+
+private struct BrightSkyObservation: Sendable {
+    let temperature: Double
+    let cloudCover: Int?
+    let windSpeed: Double?
+    let precipitation: Double?
+    let icon: String?
+    let stationName: String?
+    let localTimeHHMM: String?
+}
+
+private struct BrightSkyCurrentResponse: Decodable {
+    struct Weather: Decodable {
+        let source_id: Int?
+        let timestamp: String?
+        let temperature: Double?
+        let cloud_cover: Int?
+        let wind_speed_10: Double?
+        let wind_speed_30: Double?
+        let wind_speed_60: Double?
+        let precipitation_10: Double?
+        let precipitation_60: Double?
+        let icon: String?
+    }
+    struct Source: Decodable {
+        let id: Int
+        let station_name: String?
+        let distance: Double?
+    }
+    let weather: Weather?
+    let sources: [Source]?
 }
 
 // MARK: - JSON- & XML-Antwortmodelle
