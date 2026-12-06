@@ -2,10 +2,10 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.5 – Pure Black, Akzent-Nuancen, schwebende einklappbare Glass-Leiste & Stil-Übersicht)
+## Übergabe (Stand 2026-12-06, Version 2.6 – Scrollbare Tabellen, deutsches Datum & schneller Mikrofon-Start)
 
 **Wo wir stehen:**
-- **Version 2.5** setzt Konrads Design-Feinschliff komplett um: reines OLED-Schwarz (`#000000`) im Dark Mode ohne Blaustich, 6 wählbare Akzent-Nuancen (Standard: neutrales **Graphit**), schwebende abgerundete Liquid-Glass-Seitenleiste oben/links/unten bündig und animiert auf zugeklapptem **und** aufgeklapptem iPhone Duo (inkl. komplettem Einklappen für maximale Chat-Breite) sowie das neue `StylePickerView`-Sheet mit klaren Erklärungen & Beispielen aller 5 Antwort-Stile.
+- **Version 2.6** ergänzt horizontal scrollbare Markdown-Tabellen im Chat (`MarkdownTableCard`), deutsches Datumsformat statt `YYYY-MM-DD` bei Wetter & Antworten (`GermanDateFormatter`) sowie einen verzögerungsfreien Mikrofon-Start über eine eigene `userInteractive`-Audio-Queue (`ActiveAudioBridge` in `VoiceService`).
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -25,6 +25,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.6** Horizontal scrollbare Markdown-Tabellen im Chat (`MarkdownBlock.table` + `MarkdownTableCard`), deutsches Datumsformat statt `YYYY-MM-DD` (`GermanDateFormatter` in `WebSearchService` & Prompt) und schneller Mikrofon-Start auf eigener Audio-Queue (`VoiceService` `ActiveAudioBridge`) (Konrad, 2026-12-06).
 - **2.5** Reines OLED-Schwarz im Dark Mode, 6 wählbare Akzent-Nuancen (Standard: neutrales Graphit), einheitliche animierte schwebende Liquid-Glass-Seitenleiste oben/links/unten bündig auf zugeklapptem & aufgeklapptem iPhone Duo (komplett einklappbar für 100 % Chat-Breite) & `StylePickerView` mit klaren Erklärungen & Beispielen für alle 5 Antwort-Stile (Konrad, 2026-12-06).
 - **2.4** Echtes Python 3 im Chat (`PythonRunnerService` via Pyodide + Offline-Cache, „▶ Ausführen“ & Inline-Bearbeiten auf jedem Python-Codeblock inkl. `matplotlib`-Grafiken & „In Fotos sichern“, eigener `PythonScratchpadView`), natives Sofort-Diagramm-Tool (`CreateChartTool` + `ChartCardView`), deutsche Stimmen-Auswahl (Anna Premium / Siri + Probehören + iOS-Einstellungen) & ruhige `Lokal` / `Lokal · Web`-Unterschrift unter Antworten (Konrad, 2026-12-06).
 - **2.3** Echter GPS-Standort (`LocationService` + `MKReverseGeocodingRequest`), direktes GPS-Wetter inkl. Bewölkung & Tag/Nacht (`Open-Meteo`), Multi-Turn-Folgefragen-Erkennung („Okay, ich bin gerade in Dresden“) & direkter Anti-Halluzinations-Schutz (Konrad, 2026-12-06).

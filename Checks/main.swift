@@ -264,6 +264,30 @@ check(abs(chartSpec.totalValue - 36.7) < 0.01, "ChartSpec berechnet Gesamtsumme 
 let jsonChartPoints = ChartSpecParser.parsePoints(from: #"[{"label":"Mo","value":10},{"label":"Di","value":"14,5"}]"#)
 check(jsonChartPoints.count == 2 && abs(jsonChartPoints[1].value - 14.5) < 0.001, "JSON-Datenpunkte inkl. String-Komma werden geparst")
 
+// 13. Deutsches Datumsformat & Markdown-Tabellen-Parser
+let germanDate = GermanDateFormatter.formatISODate("2026-12-06")
+check(germanDate.contains("06.12.") && !germanDate.contains("2026-12-06"), "ISO-Datum wird ins deutsche Format gewandelt: \(germanDate)")
+check(GermanDateFormatter.formatISODate("kein-datum") == "kein-datum", "Ungültiges Datum bleibt sicher erhalten")
+
+let tableMarkdown = """
+Hier die Vorhersage:
+
+| Tag | Tiefst | Höchst | Wetter | Regen |
+| --- | ---: | ---: | --- | ---: |
+| Heute (So., 06.12.) | -2 °C | 1 °C | Bedeckt | 20 % |
+| Morgen (Mo., 07.12.) | -3 °C | 2 °C | Leicht bewölkt | 10 % |
+
+Bleib warm!
+"""
+let tableBlocks = MarkdownBlockParser.parse(tableMarkdown)
+check(tableBlocks.count == 3, "Markdown erkennt Text + Tabelle + Text (gefunden: \(tableBlocks.count))")
+if case .table(let headers, let rows) = tableBlocks[1] {
+    check(headers == ["Tag", "Tiefst", "Höchst", "Wetter", "Regen"], "Tabellen-Spaltenköpfe stimmen")
+    check(rows.count == 2 && rows[0][1] == "-2 °C" && rows[1][3] == "Leicht bewölkt", "Tabellenzeilen stimmen exakt")
+} else {
+    check(false, "Markdown-Tabelle wurde nicht als .table erkannt")
+}
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

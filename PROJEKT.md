@@ -11,6 +11,10 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 16:49 (Konrad, mit Gemini/Antigravity):** **Version 2.6 – Horizontal scrollbare Markdown-Tabellen, deutsches Datumsformat & schneller Mikrofon-Start:**
+  - **Horizontal scrollbare Markdown-Tabellen (`MarkdownBlock.table`, `MarkdownTableCard`):** Erkennt Standard-Markdown-Tabellen im Chat und rendert sie als saubere SwiftUI-`Grid`-Karten in einer horizontalen `ScrollView` – kein hässlicher Zeilenumbruch mehr, Spalten lassen sich nach links/rechts schieben. System-Prompt empfiehlt Tabellen automatisch bei Vergleichen & mehrtägigen Wettervorhersagen.
+  - **Deutsches Datumsformat (`GermanDateFormatter.formatISODate`):** Wandelt Open-Meteo-ISO-Daten (`2026-12-06`) direkt in deutsches Format (`So., 06.12.`) um + klare Formatierungsregel im System-Prompt.
+  - **Schneller Mikrofon-Start (`VoiceService.swift`):** CoreAudio-Start (`AVAudioSession`, `AVAudioEngine`) läuft jetzt auf einer eigenen `userInteractive`-Audio-Queue statt den Haupt-Thread zu blockieren; Audio-Puffer werden über `ActiveAudioBridge` direkt im Audio-Thread an den Recognizer gereicht → sofortiges Feedback beim Tippen auf das Mikrofon.
 - **2026-12-06 16:45 (Konrad, mit Gemini/Antigravity):** **Version 2.5 – Reines Schwarz im Dark Mode, Akzent-Nuancen, schwebende einklappbare Liquid-Glass-Seitenleiste & Stil-Erklärungen:**
   - **Reines OLED-Schwarz & wählbare Nuancen (`Theme.swift`, `FoundationAIApp.swift`, `SettingsView.swift`):** Dark-Mode-Hintergrund immer `#000000` ohne Farbstich, leicht abgesetzte neutrale Seitenleiste (`#121214`). 6 wählbare Akzent-Nuancen (*Graphit* als neutraler Standard, *Salbei*, *Bernstein*, *Koralle*, *Ozean*, *Lavendel*).
   - **Einheitliche schwebende Liquid-Glass-Seitenleiste (`RootView.swift`, `SidebarView.swift`):** Auf zugeklapptem **und** aufgeklapptem iPhone Duo schwebendes abgerundetes Glass-Panel eine Ebene vor dem Hintergrund, oben/links/unten bündig ohne Leerraum am Boden, jederzeit per Slide-Animation einblendbar und auch aufgeklappt komplett einklappbar, um den Chat auf 100 % zu maximieren.
@@ -52,6 +56,11 @@
 
 ## Verlauf
 
+- **2.6 – 2026-12-06 16:50 (Konrad, mit Gemini/Antigravity)** Horizontal scrollbare Markdown-Tabellen, deutsches Datumsformat & sofortiger Mikrofon-Start:
+  - **Markdown-Tabellen (`Shared/ChatCore.swift` `MarkdownBlock.table`, `MarkdownTextView.swift` `MarkdownTableCard`):** Vollständiges Parsing + saubere, horizontal scrollbare SwiftUI-`Grid`-Tabellen (ohne gequetschten Zeilenumbruch) inkl. Prompt-Hinweis für Vergleiche & Wettervorhersagen.
+  - **Deutsches Datumsformat (`GermanDateFormatter.formatISODate`, `WebSearchService.swift`):** Keine amerikanischen/ISO-Daten (`2026-12-06`) mehr in Wettervorhersagen – immer `So., 06.12.` / `06.12.2026`.
+  - **Schnellerer Mikrofon-Start (`VoiceService.swift` `ActiveAudioBridge`):** CoreAudio-Aktivierung auf eigener `userInteractive`-Queue + direkte Audio-Puffer-Übergabe ohne Main-Thread-Blockade.
+  - **Geprüft:** Schnelltest **65/65 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) mit 0 Fehlern und 0 Warnungen.
 - **2.5 – 2026-12-06 16:46 (Konrad, mit Gemini/Antigravity)** Reines Schwarz, wählbare Akzent-Nuancen, schwebende einklappbare Glass-Seitenleiste & Stil-Übersicht:
   - **Pure Black Dark Mode & Akzent-Nuancen (`Theme.swift`, `Components.swift`, `SettingsView.swift`, `FoundationAIApp.swift`):** Hintergrund im Dunkelmodus reines `#000000` ohne Blaustich; neutrales **Graphit** als Standard + 5 weitere wählbare Nuancen (*Salbei, Bernstein, Koralle, Ozean, Lavendel*) in den Einstellungen.
   - **Schwebende, animierte & einklappbare Liquid-Glass-Seitenleiste (`RootView.swift`, `SidebarView.swift`):** Gleiche schwebende abgerundete Glass-Leiste auf zugeklapptem und aufgeklapptem iPhone Duo (oben, links und unten bündig ohne unteren Leerraum), echte Slide-Animation beim Öffnen/Schließen, im aufgeklappten Zustand komplett einklappbar für 100 % Chat-Breite.

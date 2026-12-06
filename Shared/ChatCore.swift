@@ -1049,6 +1049,7 @@ public enum InstructionComposer {
         }
 
         var toolHints: [String] = []
+        toolHints.append("Formatierung: Nutze für Daten immer das deutsche Format (z. B. 06.12.2026 oder So., 06.12.), niemals YYYY-MM-DD. Wenn sich Werte gut vergleichen lassen (z. B. Wettervorhersage über mehrere Tage, Zeitpläne, Vergleiche, Kosten), stelle sie übersichtlich als Markdown-Tabelle (`| Tag | Tiefst | Höchst | Wetter |`) dar.")
         if hasChartTool {
             toolHints.append("Nutze `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Ausgaben, Messwerte über Daten) als Grafik oder Diagramm sehen möchte – die App zeichnet dann sofort ein echtes Diagramm direkt im Chat.")
         }
@@ -1618,6 +1619,39 @@ public struct SpeechTranscriptAccumulator: Sendable, Equatable {
     }
 }
 
+// MARK: - Deutsches Datumsformat für API-Daten (z. B. Open-Meteo „2026-12-06“ → „So., 06.12.“)
+
+public enum GermanDateFormatter {
+    public static func formatISODate(_ isoDate: String) -> String {
+        let trimmed = isoDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "-")
+        guard parts.count == 3,
+              let year = Int(parts[0]),
+              let month = Int(parts[1]),
+              let day = Int(parts[2]) else {
+            return trimmed
+        }
+
+        var comps = DateComponents()
+        comps.year = year
+        comps.month = month
+        comps.day = day
+        comps.hour = 12
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "de_DE")
+
+        guard let date = calendar.date(from: comps) else {
+            return String(format: "%02d.%02d.%04d", day, month, year)
+        }
+
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.dateFormat = "EE, dd.MM."
+        return formatter.string(from: date)
+    }
+}
+
 // MARK: - Markdown-Block-Parser
 
 public enum MarkdownBlock: Equatable, Sendable {
@@ -1626,6 +1660,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case bulletList([String])
     case numberedList([(Int, String)])
     case codeBlock(language: String?, code: String)
+    case table(headers: [String], rows: [[String]])
 
     public static func == (lhs: MarkdownBlock, rhs: MarkdownBlock) -> Bool {
         switch (lhs, rhs) {
@@ -1640,6 +1675,8 @@ public enum MarkdownBlock: Equatable, Sendable {
             return zip(a, b).allSatisfy { $0.0 == $1.0 && $0.1 == $1.1 }
         case (.codeBlock(let lang1, let c1), .codeBlock(let lang2, let c2)):
             return lang1 == lang2 && c1 == c2
+        case (.table(let h1, let r1), .table(let h2, let r2)):
+            return h1 == h2 && r1 == r2
         default:
             return false
         }
@@ -1689,7 +1726,9 @@ public enum MarkdownBlockParser {
             flushNumbered()
         }
 
-        for line in lines {
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
             if trimmed.hasPrefix("```") {
@@ -1704,22 +1743,54 @@ public enum MarkdownBlockParser {
                     let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
                     codeLanguage = lang.isEmpty ? nil : lang
                 }
+                index += 1
                 continue
             }
 
             if inCodeBlock {
                 codeLines.append(line)
+                index += 1
                 continue
             }
 
             if trimmed.isEmpty {
                 flushAllText()
+                index += 1
+                continue
+            }
+
+            // Markdown-Tabelle erkennen: Kopfzeile mit `|` gefolgt von Trennzeile `|---|---|`
+            if index + 1 < lines.count,
+               let headers = parseTableRow(trimmed),
+               headers.count >= 2,
+               isTableSeparatorRow(lines[index + 1].trimmingCharacters(in: .whitespaces)) {
+                flushAllText()
+                var rows: [[String]] = []
+                index += 2
+                while index < lines.count {
+                    let rowLine = lines[index].trimmingCharacters(in: .whitespaces)
+                    guard !rowLine.isEmpty, let cells = parseTableRow(rowLine) else { break }
+                    if isTableSeparatorRow(rowLine) {
+                        index += 1
+                        continue
+                    }
+                    var normalizedCells = cells
+                    if normalizedCells.count < headers.count {
+                        normalizedCells.append(contentsOf: Array(repeating: "", count: headers.count - normalizedCells.count))
+                    } else if normalizedCells.count > headers.count {
+                        normalizedCells = Array(normalizedCells.prefix(headers.count))
+                    }
+                    rows.append(normalizedCells)
+                    index += 1
+                }
+                blocks.append(.table(headers: headers, rows: rows))
                 continue
             }
 
             if let (level, headingText) = parseHeading(trimmed) {
                 flushAllText()
                 blocks.append(.heading(level: level, text: headingText))
+                index += 1
                 continue
             }
 
@@ -1727,6 +1798,7 @@ public enum MarkdownBlockParser {
                 flushParagraph()
                 flushNumbered()
                 bulletBuffer.append(bulletText)
+                index += 1
                 continue
             }
 
@@ -1734,12 +1806,14 @@ public enum MarkdownBlockParser {
                 flushParagraph()
                 flushBullets()
                 numberedBuffer.append((number, itemText))
+                index += 1
                 continue
             }
 
             flushBullets()
             flushNumbered()
             paragraphBuffer.append(line)
+            index += 1
         }
 
         if inCodeBlock {
@@ -1749,6 +1823,28 @@ public enum MarkdownBlockParser {
         }
 
         return blocks
+    }
+
+    private static func parseTableRow(_ trimmed: String) -> [String]? {
+        guard trimmed.contains("|") else { return nil }
+        var body = trimmed
+        if body.hasPrefix("|") { body.removeFirst() }
+        if body.hasSuffix("|") { body.removeLast() }
+        let cells = body.split(separator: "|", omittingEmptySubsequences: false).map {
+            String($0).trimmingCharacters(in: .whitespaces)
+        }
+        guard cells.count >= 2 else { return nil }
+        return cells
+    }
+
+    private static func isTableSeparatorRow(_ trimmed: String) -> Bool {
+        guard let cells = parseTableRow(trimmed) else { return false }
+        return cells.allSatisfy { cell in
+            let stripped = cell.replacingOccurrences(of: ":", with: "")
+                .replacingOccurrences(of: "-", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return stripped.isEmpty && cell.contains("-")
+        }
     }
 
     private static func parseHeading(_ trimmed: String) -> (Int, String)? {

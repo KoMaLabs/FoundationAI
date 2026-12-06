@@ -160,6 +160,7 @@ final class WebSearchService: Sendable {
                 let count = min(daily.time.count, daily.temperature_2m_max.count, daily.temperature_2m_min.count)
                 for i in 0..<min(3, count) {
                     let dayLabel = i == 0 ? "Heute" : (i == 1 ? "Morgen" : "Übermorgen")
+                    let germanDate = GermanDateFormatter.formatISODate(daily.time[i])
                     let codeText = i < daily.weather_code.count ? Self.wmoDescription(daily.weather_code[i], isDay: true) : ""
                     let rainText = i < daily.precipitation_probability_max.count
                         ? ", Regenrisiko \(daily.precipitation_probability_max[i]) %"
@@ -168,7 +169,7 @@ final class WebSearchService: Sendable {
                         String(
                             format: "- %@ (%@): Tiefstwert %.0f °C, Höchstwert %.0f °C, %@%@",
                             dayLabel,
-                            daily.time[i],
+                            germanDate,
                             daily.temperature_2m_min[i],
                             daily.temperature_2m_max[i],
                             codeText,

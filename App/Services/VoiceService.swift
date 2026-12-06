@@ -18,7 +18,37 @@ struct InstalledGermanVoice: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Zuverlässige, kontinuierliche Offline-Spracheingabe (mehrere Sätze ohne Abbruch)
+private final class ActiveAudioBridge: @unchecked Sendable {
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var lastLevelTimestamp: CFAbsoluteTime = 0
+
+    func setRequest(_ newRequest: SFSpeechAudioBufferRecognitionRequest?) {
+        lock.lock()
+        defer { lock.unlock() }
+        request = newRequest
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        let current = request
+        lock.unlock()
+        current?.append(buffer)
+    }
+
+    func shouldPublishLevel() -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        lock.lock()
+        defer { lock.unlock() }
+        if now - lastLevelTimestamp >= 0.065 {
+            lastLevelTimestamp = now
+            return true
+        }
+        return false
+    }
+}
+
+/// Zuverlässige, kontinuierliche Offline-Spracheingabe (sofortiger Start auf eigener Audio-Queue)
 /// und natürliche deutsche Sprachausgabe (inkl. Anna Premium & installierte Siri-Stimmen).
 @MainActor
 @Observable
@@ -34,6 +64,8 @@ final class VoiceService: NSObject {
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "de-DE"))
         ?? SFSpeechRecognizer()
     private let audioEngine = AVAudioEngine()
+    private let audioQueue = DispatchQueue(label: "de.komalabs.foundationai.audio", qos: .userInteractive)
+    private let audioBridge = ActiveAudioBridge()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private let synthesizer = AVSpeechSynthesizer()
@@ -127,31 +159,48 @@ final class VoiceService: NSObject {
         accumulator = SpeechTranscriptAccumulator(initialDraft: initialDraft)
         onTranscriptUpdate = onUpdate
         isStoppingIntentionally = false
-        sessionToken = UUID()
+        let token = UUID()
+        sessionToken = token
+
+        // Sofortiges visuelles Feedback + Erkennungs-Anfrage vorbereiten, noch bevor CoreAudio hochläuft!
+        isRecording = true
+        liveTranscript = accumulator.fullText
+        beginRecognitionSegment(with: recognizer, token: token)
+
+        let engine = audioEngine
+        let bridge = audioBridge
 
         do {
-            let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.playAndRecord, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                audioQueue.async { [weak self] in
+                    do {
+                        let audioSession = AVAudioSession.sharedInstance()
+                        try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+                        try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
 
-            let inputNode = audioEngine.inputNode
-            let recordingFormat = inputNode.outputFormat(forBus: 0)
-            inputNode.removeTap(onBus: 0)
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-                let level = Self.computeNormalizedLevel(from: buffer)
-                Task { @MainActor [weak self] in
-                    guard let self, self.isRecording else { return }
-                    self.recognitionRequest?.append(buffer)
-                    self.audioLevel = level
+                        let inputNode = engine.inputNode
+                        let recordingFormat = inputNode.outputFormat(forBus: 0)
+                        inputNode.removeTap(onBus: 0)
+                        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
+                            // Audio direkt im Audio-Thread an den Recognizer übergeben (null Main-Thread-Verzögerung!)
+                            bridge.append(buffer)
+                            if bridge.shouldPublishLevel() {
+                                let level = Self.computeNormalizedLevel(from: buffer)
+                                Task { @MainActor [weak self] in
+                                    guard let self, self.isRecording else { return }
+                                    self.audioLevel = level
+                                }
+                            }
+                        }
+
+                        engine.prepare()
+                        try engine.start()
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
                 }
             }
-
-            audioEngine.prepare()
-            try audioEngine.start()
-
-            isRecording = true
-            liveTranscript = accumulator.fullText
-            beginRecognitionSegment(with: recognizer, token: sessionToken)
         } catch {
             errorMessage = "Mikrofon konnte nicht gestartet werden: \(error.localizedDescription)"
             stopRecordingInternal(clearCallback: true)
@@ -176,6 +225,7 @@ final class VoiceService: NSObject {
             request.requiresOnDeviceRecognition = true
         }
         self.recognitionRequest = request
+        self.audioBridge.setRequest(request)
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor [weak self] in
@@ -224,10 +274,7 @@ final class VoiceService: NSObject {
 
     private func stopRecordingInternal(clearCallback: Bool) {
         sessionToken = UUID()
-        if audioEngine.isRunning {
-            audioEngine.stop()
-            audioEngine.inputNode.removeTap(onBus: 0)
-        }
+        audioBridge.setRequest(nil)
         recognitionRequest?.endAudio()
         recognitionRequest = nil
         recognitionTask?.cancel()
@@ -237,7 +284,15 @@ final class VoiceService: NSObject {
         if clearCallback {
             onTranscriptUpdate = nil
         }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+
+        let engine = audioEngine
+        audioQueue.async {
+            if engine.isRunning {
+                engine.stop()
+                engine.inputNode.removeTap(onBus: 0)
+            }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     private func requestSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
