@@ -2,12 +2,12 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.12 – Seitenleisten-Tastatur-Bugfix, DWD-Wetter & Design-Paket)
+## Übergabe (Stand 2026-12-06, Version 2.13 – Variables flaches Hell-/Dunkel-App-Icon, Tastatur-Fix & DWD-Wetter)
 
 **Wo wir stehen:**
-- **Version 2.12** behebt die doppelte Tastatur-Safe-Area in der Seitenleiste auf aufgeklapptem iPhone Duo / iPad (`RootView.swift`, `SidebarView.swift`), sodass beim Tippen im Chat alle Projekte, Chats und „Einstellungen“ sauber sichtbar und scrollbar bleiben.
-- **Versionen 2.8–2.11** brachten 100 % verifiziertes DWD-/Open-Meteo-Wetter inkl. direkter meteoblue/Windy-Ortslinks, Zeitbewusstsein, klügere Diagramme, konzentrische Liquid-Glass-Seitenleiste, ausgewogenen Hellmodus, freie Akzentfarbe, neue Einstellungen, minimalistisches App-Icon, markante KI-Begrüßung & kurze KI-Chat-Titel.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.12) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.13** liefert das neue, komplett flache App-Icon ohne Farbverlauf in nativen iOS-Varianten für **Hell** (weißer Hintergrund, schwarzes Symbol), **Dunkel** (dunkler Hintergrund, weißes Symbol) und **Tinted** – inklusive passendem variablem Markensymbol in den Einstellungen.
+- **Versionen 2.8–2.12** brachten den Seitenleisten-Tastatur-Fix, 100 % verifiziertes DWD-/Open-Meteo-Wetter inkl. direkter meteoblue/Windy-Ortslinks, Zeitbewusstsein, klügere Diagramme, konzentrische Liquid-Glass-Seitenleiste, ausgewogenen Hellmodus, freie Akzentfarbe, neue Einstellungen, markante KI-Begrüßung & kurze KI-Chat-Titel.
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.13) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -16,7 +16,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.12 auf beiden Geräten testen (Seitenleiste bei offener Tastatur, exaktes DWD-Wetter + direkter meteoblue/Windy-Ortslink, markante KI-Begrüßung & intelligente Vorschläge, kurze KI-Chat-Titel, konzentrische Seitenleiste, Hellmodus, freie Akzentfarbe, neue Einstellungen, minimalistisches App-Icon, Zeitbewusstsein & Zählerstand-Diagramm) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.13 auf beiden Geräten testen (flaches variables Hell-/Dunkel-App-Icon auf dem Homescreen, Seitenleiste bei offener Tastatur, exaktes DWD-Wetter + direkter meteoblue/Windy-Ortslink, markante KI-Begrüßung & intelligente Vorschläge, kurze KI-Chat-Titel, konzentrische Seitenleiste, Hellmodus, freie Akzentfarbe, neue Einstellungen, Zeitbewusstsein & Zählerstand-Diagramm) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -26,6 +26,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.13** Flaches, minimalistisches App-Icon ohne Farbverlauf mit nativen iOS-Varianten für Hell (weißer Grund), Dunkel (dunkler Grund) und Tinted sowie passend variablem Markensymbol in den Einstellungen (Konrad, 2026-12-06).
 - **2.12** Seitenleisten-Tastatur-Bug auf aufgeklapptem iPhone Duo / iPad behoben: keine doppelte Tastatur-Safe-Area mehr, sodass Projekte, Chatverlauf und „Einstellungen“ auch beim Tippen voll sichtbar und geschmeidig scrollbar bleiben (Konrad, 2026-12-06).
 - **2.11** Echte DWD-Messstationen (Bright Sky) + Open-Meteo, 100 % unverfälschte direkte Wetter-Ausgabe samt 3-Tage-Tabelle ohne 3B-Temperatur-Halluzination (kein verschlucktes Minuszeichen mehr) sowie direkte Orts-Links auf meteoblue & Windy statt `open-meteo.com/` (Konrad, 2026-12-06).
 - **2.10** Markante, großzügige Begrüßung mit tageszeit-, projekt- und verlaufsabhängigen Sprüchen + 3 intelligenten Vorschlägen (sofort startklar + 100 % lokale On-Device-KI-Veredelung via `@Generable` + „Neue Impulse“-Knopf) sowie automatisch von der KI vergebene, kurze Chat-Titel (≤ 26 Zeichen, ohne Abschneiden in der Seitenleiste) (Konrad, 2026-12-06).

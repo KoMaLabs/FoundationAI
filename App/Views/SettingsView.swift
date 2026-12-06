@@ -800,38 +800,39 @@ private struct SettingsCard<Content: View>: View {
     }
 }
 
-/// Minimalistisches geometrisches Markensymbol passend zum App-Icon (3 präzise Schichten / abstraktes „F“).
+/// Flaches, minimalistisches Markensymbol passend zum App-Icon (variabel: weiß im Hellmodus, dunkel im Dunkelmodus – ohne Farbverlauf).
 private struct FoundationBrandGlyph: View {
+    @Environment(\.theme) private var theme
+
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
+            let bgColor = theme.isDark ? Color(hex: 0x0B0B0D) : Color(hex: 0xFFFFFF)
+            let fgColor = theme.isDark ? Color(hex: 0xF5F5F7) : Color(hex: 0x111113)
+            let strokeColor = theme.isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)
+
             ZStack {
                 RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(hex: 0x222227), Color(hex: 0x0B0B0D)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
+                    .fill(bgColor)
                     .overlay(
                         RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8)
+                            .strokeBorder(strokeColor, lineWidth: 0.8)
                     )
 
                 VStack(alignment: .leading, spacing: h * 0.085) {
                     Capsule()
-                        .fill(Color(hex: 0xF5F5F7))
+                        .fill(fgColor)
                         .frame(width: w * 0.48, height: h * 0.115)
                     Capsule()
-                        .fill(Color(hex: 0xF5F5F7).opacity(0.84))
-                        .frame(width: w * 0.33, height: h * 0.115)
+                        .fill(fgColor)
+                        .frame(width: w * 0.34, height: h * 0.115)
                     Circle()
-                        .fill(Color(hex: 0xF5F5F7).opacity(0.68))
+                        .fill(fgColor)
                         .frame(width: h * 0.12, height: h * 0.12)
                 }
                 .frame(width: w * 0.48, alignment: .leading)
+                .offset(x: w * 0.02)
             }
         }
     }

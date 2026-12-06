@@ -11,6 +11,9 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 17:37 (Konrad, mit Gemini/Antigravity):** **Version 2.13 – Flaches, variables Hell-/Dunkel-/Tinted-App-Icon ohne Farbverlauf:**
+  - **Kein Farbverlauf / kein KI-Glow:** Alle Verläufe und Schatten aus App-Icon und `FoundationBrandGlyph` entfernt – pure, messerscharfe geometrische Flächen.
+  - **Variabel nach Systemmodus (`AppIcon.appiconset`):** Native iOS-AppIcon-Varianten angelegt – **Heller Modus (`AppIcon.png`)** mit reinem weißen Hintergrund (`#FFFFFF`) & schwarzem Symbol (`#111113`), **Dunkler Modus (`AppIcon-Dark.png`)** mit tiefem dunklem Hintergrund (`#0B0B0D`) & weißem Symbol (`#F5F5F7`) sowie **Tinted (`AppIcon-Tinted.png`)** für eingefärbte Homescreens. `FoundationBrandGlyph` in `SettingsView.swift` passt sich analog an Hell/Dunkel an.
 - **2026-12-06 17:32 (Konrad, mit Gemini/Antigravity):** **Version 2.12 – Bugfix für Seitenleiste bei eingeblendeter Tastatur auf aufgeklapptem iPhone Duo:**
   - **Ursache:** Bei offener Tastatur stieg `proxy.safeAreaInsets.bottom` im `GeometryReader` auf ~300 pt an und wurde zusätzlich als `bottomSafeInset` an `SidebarView` weitergereicht – dadurch schob sich „Einstellungen“ ~200 pt nach oben und zerquetschte die Chat-Liste auf 0 pt Höhe.
   - **Fix (`RootView.swift`, `SidebarView.swift`):** `sidebarBottomInset` erkennt offene Tastaturen (`proxy.safeAreaInsets.bottom > 80`) und bleibt dann bei kompakten `6 pt` (bzw. sonst gekappt auf echten Home-Indicator ≤ 34 pt). Die Chat-`ScrollView` in `SidebarView` bekommt `.frame(maxHeight: .infinity)` und `.scrollDismissesKeyboard(.interactively)`, sodass alle Projekte, Chats und „Einstellungen“ auch bei geöffneter Tastatur vollständig sichtbar und geschmeidig scrollbar bleiben.
@@ -82,6 +85,9 @@
 
 ## Verlauf
 
+- **2.13 – 2026-12-06 17:37 (Konrad, mit Gemini/Antigravity)** Flaches, variables App-Icon (Hell, Dunkel & Tinted) ohne Farbverlauf:
+  - **Native Hell-/Dunkel-/Tinted-Icons (`AppIcon.appiconset`):** Reines Weiß mit schwarzem Symbol im Hellmodus, tiefes Dunkel mit weißem Symbol im Dunkelmodus, plus `tinted`-Variante – komplett flach ohne Verläufe oder Schatten; `FoundationBrandGlyph` in `SettingsView.swift` entsprechend angepasst.
+  - **Geprüft:** Schnelltest **103/103 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) inkl. Asset-Catalog-Kompilierung mit 0 Fehlern und 0 Warnungen.
 - **2.12 – 2026-12-06 17:32 (Konrad, mit Gemini/Antigravity)** Bugfix für die Seitenleiste bei eingeblendeter Tastatur (aufgeklapptes iPhone Duo / iPad):
   - **Tastatur-Stauchung behoben (`RootView.swift`, `SidebarView.swift`):** Verhindert die doppelte Tastatur-Safe-Area in der Seitenleiste (`sidebarBottomInset` springt bei offener Tastatur auf `6 pt` statt ~200 pt Extra-Abstand) + `.frame(maxHeight: .infinity)` & `.scrollDismissesKeyboard(.interactively)` auf der Chat-Liste.
   - **Geprüft:** Schnelltest **103/103 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) mit 0 Fehlern und 0 Warnungen.
