@@ -288,6 +288,101 @@ if case .table(let headers, let rows) = tableBlocks[1] {
     check(false, "Markdown-Tabelle wurde nicht als .table erkannt")
 }
 
+// 14. Zeitbewusstsein, Kalender-Anker, klügere Diagramme & Auto-Web-Entschärfung (v2.8)
+var testCal = Calendar(identifier: .gregorian)
+testCal.timeZone = TimeZone(secondsFromGMT: 3600)! // MEZ (+01:00)
+let refDate = testCal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 16, minute: 46))!
+
+let anchors = TemporalContextFormatter.buildDateAnchors(now: refDate, calendar: testCal)
+check(anchors.contains("06.12.2026") && anchors.contains("16:46 Uhr"), "Kalender-Anker enthalten Heute (06.12.2026, 16:46 Uhr)")
+check(anchors.contains("Gestern: Samstag, 05.12.2026"), "Kalender-Anker rechnen Gestern exakt als Samstag, 05.12.2026: \(anchors)")
+check(anchors.contains("Vorgestern: Freitag, 04.12.2026"), "Kalender-Anker rechnen Vorgestern exakt als Freitag, 04.12.2026")
+check(anchors.contains("Morgen: Montag, 07.12.2026"), "Kalender-Anker rechnen Morgen exakt als Montag, 07.12.2026")
+check(anchors.contains("Heute vor einem Jahr: 06.12.2025"), "Kalender-Anker rechnen Vor einem Jahr exakt als 06.12.2025")
+
+let msgYesterday = testCal.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 18, minute: 10))!
+let msgTodayEarlier = testCal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 16, minute: 34))!
+let stampedOld = TemporalContextFormatter.stampHistoryMessage(
+    text: "Zählerstand 1062",
+    createdAt: msgYesterday,
+    previousCreatedAt: nil,
+    now: refDate,
+    calendar: testCal
+)
+check(stampedOld.contains("Gestern, 18:10") && stampedOld.contains("vor 22 Std."), "Historische Nachricht bekommt Tag, Uhrzeit & Alter: \(stampedOld)")
+
+let stampedWithGap = TemporalContextFormatter.stampHistoryMessage(
+    text: "Und heute?",
+    createdAt: msgTodayEarlier,
+    previousCreatedAt: msgYesterday,
+    now: refDate,
+    calendar: testCal
+)
+check(stampedWithGap.contains("Heute, 16:34") && stampedWithGap.contains("nach 22 Std. Pause"), "Lange Pause zwischen Nachrichten wird markiert: \(stampedWithGap)")
+
+let stampedCurrent = TemporalContextFormatter.stampCurrentPrompt(
+    text: "Zeig mir das Diagramm",
+    lastHistoryMessageDate: msgTodayEarlier,
+    now: refDate,
+    calendar: testCal
+)
+check(stampedCurrent.contains("Jetzt: Heute, 16:46") && stampedCurrent.contains("letzte Nachricht vor 12 Min."), "Aktuelle Nachricht enthält Jetzt-Zeit und Abstand zur letzten Nachricht: \(stampedCurrent)")
+
+// Diagramm-Datums-Normalisierung & Zahlen-Parser (inkl. Tausenderpunkte & deutsche Kommas)
+let isoMultiYearPoints = ChartSpecParser.parsePoints(from: "2025-12-06=12; 2026-12-05=1.062; 2026-12-06=1.065,5")
+check(isoMultiYearPoints.count == 3, "ISO-Mehrjahres-Datenpunkte geparst")
+check(isoMultiYearPoints[0].label == "06.12.2025" && isoMultiYearPoints[1].label == "05.12.2026" && isoMultiYearPoints[2].label == "06.12.2026", "ISO-Daten über mehrere Jahre werden deutsch mit Jahr formatiert: \(isoMultiYearPoints.map(\.label))")
+check(abs(isoMultiYearPoints[2].value - 1065.5) < 0.001, "Deutsche Zahl mit Tausenderpunkt & Komma (1.065,5) wird exakt als 1065.5 geparst: \(isoMultiYearPoints[2].value)")
+
+let isoSameYearPoints = ChartSpecParser.parsePoints(from: "2026-12-05=1062; 2026-12-06=1065")
+check(isoSameYearPoints[0].label == "05.12." && isoSameYearPoints[1].label == "06.12.", "ISO-Daten im selben Jahr werden kompakt als dd.MM. formatiert: \(isoSameYearPoints.map(\.label))")
+
+// ChartValueMode: Zählerstände zeigen Δ + Stand, niemals unsinnige Summe Σ!
+let meterSpec = ChartSpec(
+    title: "Stromzählerstand",
+    kind: .line,
+    unit: "kWh",
+    points: [
+        ChartDataPoint(label: "06.12.2025", value: 12),
+        ChartDataPoint(label: "05.12.2026", value: 1062),
+        ChartDataPoint(label: "06.12.2026", value: 1065)
+    ],
+    valueMode: ChartValueMode.resolve(raw: "", title: "Stromzählerstand", unit: "kWh")
+)
+check(meterSpec.valueMode == .cumulative, "Stromzählerstand wird automatisch als .cumulative erkannt")
+check(meterSpec.summaryFooterText.contains("Δ +1.053 kWh") && meterSpec.summaryFooterText.contains("Stand 1.065 kWh") && !meterSpec.summaryFooterText.contains("Σ"), "Zählerstand-Footer zeigt Differenz & Stand statt falscher Summe: \(meterSpec.summaryFooterText)")
+
+let tempSpec = ChartSpec(
+    title: "Wohnzimmer",
+    kind: .line,
+    unit: "°C",
+    points: [
+        ChartDataPoint(label: "Mo", value: 19.5),
+        ChartDataPoint(label: "Di", value: 21.0)
+    ],
+    valueMode: ChartValueMode.resolve(raw: "", title: "Wohnzimmer", unit: "°C")
+)
+check(tempSpec.valueMode == .level, "Einheit °C wird automatisch als .level erkannt")
+check(!tempSpec.summaryFooterText.contains("Σ") && tempSpec.summaryFooterText.contains("19,5"), "Temperatur-Footer zeigt Spanne statt Summe: \(tempSpec.summaryFooterText)")
+
+// Abwärtskompatibles Decoding von v2.4-ChartSpec ohne valueMode
+let legacyChartJSON = #"{"id":"33333333-3333-3333-3333-333333333333","title":"Alt","kind":"bar","unit":"EUR","points":[{"label":"Mo","value":10}]}"#.data(using: .utf8)!
+if let decodedLegacyChart = try? JSONDecoder().decode(ChartSpec.self, from: legacyChartJSON) {
+    check(decodedLegacyChart.valueMode == .discrete, "Altes ChartSpec-JSON ohne valueMode lädt sauber als .discrete")
+} else {
+    check(false, "Altes ChartSpec-JSON konnte nicht dekodiert werden")
+}
+
+// Auto-Web-Entschärfung: persönliche Daten mit „heute“/„gestern“ lösen keine Websuche aus
+check(
+    WebSearchHeuristics.detectIntent(for: "Erstell mir eine Grafik: Ich hatte gestern 1062 kWh und heute 1065 kWh.") == .none,
+    "Persönliche Stromverbrauch-Grafik mit gestern/heute löst keine unnötige Websuche aus"
+)
+check(
+    WebSearchHeuristics.detectIntent(for: "Was sind heute die wichtigsten Nachrichten?") != .none,
+    "Echte Nachrichten-Frage mit heute löst weiterhin Live-Websuche aus"
+)
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

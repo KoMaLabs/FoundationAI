@@ -166,17 +166,19 @@ private final class ChartsRecorder: @unchecked Sendable {
 
 private struct CreateChartTool: Tool {
     let name = "createChart"
-    let description = "Erzeugt direkt im Chat eine gestochen scharfe Grafik (Balken-, Linien-, Flächen- oder Kreisdiagramm) aus den Daten des Nutzers (z. B. Stromverbrauch, Ausgaben, Verläufe)."
+    let description = "Erzeugt direkt im Chat eine gestochen scharfe Grafik (Linien-, Balken-, Flächen- oder Kreisdiagramm) aus den Daten des Nutzers (z. B. Zählerstände, Stromverbrauch, Ausgaben, Verläufe)."
 
     @Generable
     struct Arguments {
-        @Guide(description: "Kurzer Titel der Grafik, z. B. Stromverbrauch")
+        @Guide(description: "Kurzer Titel der Grafik, z. B. Stromzählerstand oder Tagesverbrauch")
         var title: String
-        @Guide(description: "Diagrammart: bar, line, area oder pie")
+        @Guide(description: "Diagrammart: 'line' für zeitliche Verläufe/Zählerstände über Daten, 'bar' für einzelne Kategorien/Vergleiche, 'area' für Flächenverläufe, 'pie' für Anteile")
         var kind: String
-        @Guide(description: "Einheit der Werte, z. B. kWh, EUR oder km (darf leer sein)")
+        @Guide(description: "Art der Werte: 'discrete' für unabhängige Einzelwerte (Tagesverbrauch, Ausgaben – Summe sinnvoll), 'cumulative' für aufsummierte Zählerstände/Kilometerstände (KEINE Summe, nur Verlauf & Differenz), 'level' für Zustandswerte wie Temperatur, Kontostand oder Gewicht (KEINE Summe)")
+        var valueMode: String
+        @Guide(description: "Einheit der Werte, z. B. kWh, EUR, °C oder km (darf leer sein)")
         var unit: String
-        @Guide(description: "Datenpaare getrennt durch Semikolon im Format Beschriftung=Zahl, z. B. 01.12.=12.5; 02.12.=15; 03.12.=9.2")
+        @Guide(description: "Datenpaare getrennt durch Semikolon im Format DeutschesDatumOderLabel=Zahl (ohne Tausenderpunkt, Punkt für Nachkommastellen), z. B. 06.12.2025=12; 05.12.2026=1062; 06.12.2026=1065")
         var dataPairs: String
     }
 
@@ -187,14 +189,36 @@ private struct CreateChartTool: Tool {
         guard !points.isEmpty else {
             return "Konnte keine gültigen Datenpunkte aus „\(arguments.dataPairs)“ lesen. Verwende das Format Label=Zahl; Label2=Zahl2."
         }
+        let cleanTitle = arguments.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Diagramm" : arguments.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanUnit = arguments.unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedMode = ChartValueMode.resolve(raw: arguments.valueMode, title: cleanTitle, unit: cleanUnit)
         let spec = ChartSpec(
-            title: arguments.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Diagramm" : arguments.title,
+            title: cleanTitle,
             kind: ChartKind.fromFlexible(arguments.kind),
-            unit: arguments.unit.trimmingCharacters(in: .whitespacesAndNewlines),
-            points: points
+            unit: cleanUnit,
+            points: points,
+            valueMode: resolvedMode
         )
         recorder.record(spec)
-        return "Diagramm „\(spec.title)“ mit \(points.count) Datenpunkten wurde erfolgreich im Chat eingeblendet (Summe: \(String(format: "%.1f", spec.totalValue)) \(spec.unit))."
+
+        let unitSuffix = cleanUnit.isEmpty ? "" : " \(cleanUnit)"
+        switch resolvedMode {
+        case .discrete:
+            let sumStr = GermanNumberFormatter.format(spec.totalValue, maxDecimals: 2)
+            let avgStr = GermanNumberFormatter.format(spec.averageValue, maxDecimals: 2)
+            return "Diagramm „\(spec.title)“ (Einzelwerte, \(points.count) Datenpunkte) wurde erfolgreich im Chat eingeblendet. Summe: \(sumStr)\(unitSuffix), Durchschnitt: \(avgStr)\(unitSuffix)."
+        case .cumulative:
+            let firstLabel = points.first?.label ?? "Start"
+            let lastLabel = points.last?.label ?? "Ende"
+            let deltaStr = GermanNumberFormatter.formatSigned(spec.deltaValue ?? 0, maxDecimals: 2)
+            let lastStr = GermanNumberFormatter.format(points.last?.value ?? 0, maxDecimals: 2)
+            return "Diagramm „\(spec.title)“ (aufsummierter Zählerstand/Verlauf, \(points.count) Datenpunkte) wurde erfolgreich im Chat eingeblendet. WICHTIG: Addiere diese Stände NICHT zusammen! Veränderung von \(firstLabel) bis \(lastLabel): \(deltaStr)\(unitSuffix), letzter Stand: \(lastStr)\(unitSuffix)."
+        case .level:
+            let minStr = GermanNumberFormatter.format(spec.minValue ?? 0, maxDecimals: 2)
+            let maxStr = GermanNumberFormatter.format(spec.maxValue ?? 0, maxDecimals: 2)
+            let deltaStr = GermanNumberFormatter.formatSigned(spec.deltaValue ?? 0, maxDecimals: 2)
+            return "Diagramm „\(spec.title)“ (Zustands-/Messwerte, \(points.count) Datenpunkte) wurde erfolgreich im Chat eingeblendet. WICHTIG: Addiere diese Werte NICHT zusammen! Spanne: \(minStr) bis \(maxStr)\(unitSuffix), Veränderung: \(deltaStr)\(unitSuffix)."
+        }
     }
 }
 
@@ -444,7 +468,8 @@ final class FoundationAIService: @unchecked Sendable {
         let referencedDigest = CrossChatReferenceResolver.formatDigest(for: referencedConversations)
         let hasOtherChats = allConversations.contains { $0.id != conversationID && !$0.messages.isEmpty }
         let allowWebTool = isOnline && webSearchMode != .off
-        let nowLabel = Self.germanDateTimeString(for: startedAt)
+        let dateAnchors = TemporalContextFormatter.buildDateAnchors(now: startedAt)
+        let lastHistoryDate = history.last(where: { !$0.isError })?.createdAt
 
         #if targetEnvironment(simulator)
         return try await streamSimulatorPreview(
@@ -473,7 +498,7 @@ final class FoundationAIService: @unchecked Sendable {
             hasChatSearchTool: hasOtherChats,
             hasWebSearchTool: allowWebTool,
             hasChartTool: true,
-            currentDateDescription: nowLabel
+            currentDateDescription: dateAnchors
         )
 
         let imageAttachments = attachments.filter(\.isImage)
@@ -482,10 +507,15 @@ final class FoundationAIService: @unchecked Sendable {
         }
         let useNativeVision = diag.supportsNativeVision && !loadedCGImages.isEmpty
 
-        var formattedPrompt = PromptAttachmentFormatter.composeUserPrompt(
+        let basePrompt = PromptAttachmentFormatter.composeUserPrompt(
             text: prompt,
             attachments: attachments,
             includeImageOCRAsText: !useNativeVision
+        )
+        var formattedPrompt = TemporalContextFormatter.stampCurrentPrompt(
+            text: basePrompt,
+            lastHistoryMessageDate: lastHistoryDate,
+            now: startedAt
         )
 
         // Live-Web-/Wetterdaten direkt neben die aktuelle Frage stellen, damit das kompakte
@@ -544,6 +574,7 @@ final class FoundationAIService: @unchecked Sendable {
                 cgImages: useNativeVision ? loadedCGImages : [],
                 tools: tools,
                 creativity: creativity,
+                now: startedAt,
                 onToken: onToken
             )
             let combinedRefs = mergeUnique(referencedTitles, chatRecorder.recordedTitles)
@@ -574,6 +605,7 @@ final class FoundationAIService: @unchecked Sendable {
                     cgImages: useNativeVision ? loadedCGImages : [],
                     tools: tools,
                     creativity: creativity,
+                    now: startedAt,
                     onToken: onToken
                 )
                 let totalDropped = max(1, history.filter { !$0.isError }.count - fallbackPlan.includedMessages.count)
@@ -607,13 +639,6 @@ final class FoundationAIService: @unchecked Sendable {
         return result
     }
 
-    private static func germanDateTimeString(for date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "de_DE")
-        formatter.dateFormat = "EEEE, d. MMMM yyyy, HH:mm 'Uhr'"
-        return formatter.string(from: date)
-    }
-
     // MARK: - Echtgerät-Streaming über FoundationModels (inkl. iOS-27-Bildanhänge & OCR-Fallback)
 
     #if !targetEnvironment(simulator) && canImport(FoundationModels)
@@ -626,6 +651,7 @@ final class FoundationAIService: @unchecked Sendable {
         cgImages: [CGImage],
         tools: [any Tool],
         creativity: CreativityMode,
+        now: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
         if #available(iOS 27.0, *), !cgImages.isEmpty {
@@ -637,13 +663,19 @@ final class FoundationAIService: @unchecked Sendable {
                     cgImages: cgImages,
                     tools: tools,
                     creativity: creativity,
+                    now: now,
                     onToken: onToken
                 )
             } catch let error where isUnsupportedImageError(error) {
-                let ocrPrompt = PromptAttachmentFormatter.composeUserPrompt(
+                let baseOCR = PromptAttachmentFormatter.composeUserPrompt(
                     text: rawPrompt,
                     attachments: attachments,
                     includeImageOCRAsText: true
+                )
+                let ocrPrompt = TemporalContextFormatter.stampCurrentPrompt(
+                    text: baseOCR,
+                    lastHistoryMessageDate: includedHistory.last?.createdAt,
+                    now: now
                 )
                 return try await executeTextStream(
                     includedHistory: includedHistory,
@@ -651,6 +683,7 @@ final class FoundationAIService: @unchecked Sendable {
                     promptText: ocrPrompt,
                     tools: tools,
                     creativity: creativity,
+                    now: now,
                     onToken: onToken
                 )
             }
@@ -662,6 +695,7 @@ final class FoundationAIService: @unchecked Sendable {
             promptText: formattedPrompt,
             tools: tools,
             creativity: creativity,
+            now: now,
             onToken: onToken
         )
     }
@@ -674,9 +708,10 @@ final class FoundationAIService: @unchecked Sendable {
         cgImages: [CGImage],
         tools: [any Tool],
         creativity: CreativityMode,
+        now: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
-        let session = makeSession(instructions: instructions, history: includedHistory, tools: tools)
+        let session = makeSession(instructions: instructions, history: includedHistory, tools: tools, now: now)
         let options = GenerationOptions(temperature: creativity.temperature)
         let stream = session.streamResponse(options: options) {
             promptText
@@ -700,9 +735,10 @@ final class FoundationAIService: @unchecked Sendable {
         promptText: String,
         tools: [any Tool],
         creativity: CreativityMode,
+        now: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
-        let session = makeSession(instructions: instructions, history: includedHistory, tools: tools)
+        let session = makeSession(instructions: instructions, history: includedHistory, tools: tools, now: now)
         let options = GenerationOptions(temperature: creativity.temperature)
         let stream = session.streamResponse(to: promptText, options: options)
 
@@ -718,7 +754,8 @@ final class FoundationAIService: @unchecked Sendable {
     private func makeSession(
         instructions: String,
         history: [ChatMessage],
-        tools: [any Tool]
+        tools: [any Tool],
+        now: Date
     ) -> LanguageModelSession {
         guard !history.isEmpty else {
             return LanguageModelSession(model: .default, tools: tools, instructions: instructions)
@@ -737,32 +774,46 @@ final class FoundationAIService: @unchecked Sendable {
             )
         ]
 
+        var previousDate: Date?
         for message in history {
             switch message.role {
             case .user:
-                let historicText = PromptAttachmentFormatter.composeUserPrompt(
+                let historicBase = PromptAttachmentFormatter.composeUserPrompt(
                     text: message.text,
                     attachments: message.attachments,
                     includeImageOCRAsText: true,
                     maxDocumentCharsPerFile: 1200
                 )
+                let stampedUserText = TemporalContextFormatter.stampHistoryMessage(
+                    text: historicBase,
+                    createdAt: message.createdAt,
+                    previousCreatedAt: previousDate,
+                    now: now
+                )
                 entries.append(
                     .prompt(
                         Transcript.Prompt(
-                            segments: [.text(Transcript.TextSegment(content: historicText))]
+                            segments: [.text(Transcript.TextSegment(content: stampedUserText))]
                         )
                     )
                 )
             case .assistant:
+                let stampedAssistantText = TemporalContextFormatter.stampHistoryMessage(
+                    text: message.text,
+                    createdAt: message.createdAt,
+                    previousCreatedAt: previousDate,
+                    now: now
+                )
                 entries.append(
                     .response(
                         Transcript.Response(
                             assetIDs: [],
-                            segments: [.text(Transcript.TextSegment(content: message.text))]
+                            segments: [.text(Transcript.TextSegment(content: stampedAssistantText))]
                         )
                     )
                 )
             }
+            previousDate = message.createdAt
         }
 
         return LanguageModelSession(model: .default, tools: tools, transcript: Transcript(entries: entries))

@@ -32,10 +32,12 @@ struct ChartCardView: View {
 
                 Spacer()
 
-                if spec.kind != .pie && spec.points.count >= 2 {
-                    Text(summaryStatsText)
+                if spec.kind != .pie && !spec.summaryFooterText.isEmpty {
+                    Text(spec.summaryFooterText)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
         }
@@ -43,9 +45,11 @@ struct ChartCardView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
-    private var summaryStatsText: String {
-        let u = spec.unit.isEmpty ? "" : " \(spec.unit)"
-        return String(format: "Σ %.1f%@ · Ø %.1f%@", spec.totalValue, u, spec.averageValue, u)
+    private var lineInterpolation: InterpolationMethod {
+        if spec.points.count <= 3 || spec.valueMode == .cumulative {
+            return .linear
+        }
+        return .monotone
     }
 
     private var chartRenderableBody: some View {
@@ -96,7 +100,7 @@ struct ChartCardView: View {
                 )
                 .foregroundStyle(theme.accent)
                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(lineInterpolation)
 
                 AreaMark(
                     x: .value("Kategorie", point.label),
@@ -109,14 +113,21 @@ struct ChartCardView: View {
                         endPoint: .bottom
                     )
                 )
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(lineInterpolation)
 
                 PointMark(
                     x: .value("Kategorie", point.label),
                     y: .value("Wert", point.value)
                 )
                 .foregroundStyle(theme.accent)
-                .symbolSize(36)
+                .symbolSize(40)
+                .annotation(position: .top, spacing: 5) {
+                    if spec.points.count <= 8 {
+                        Text(formatValue(point.value))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                }
             }
             .chartYAxis {
                 AxisMarks(position: .leading)
@@ -135,7 +146,7 @@ struct ChartCardView: View {
                         endPoint: .bottom
                     )
                 )
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(lineInterpolation)
 
                 LineMark(
                     x: .value("Kategorie", point.label),
@@ -143,7 +154,21 @@ struct ChartCardView: View {
                 )
                 .foregroundStyle(theme.accent)
                 .lineStyle(StrokeStyle(lineWidth: 2))
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(lineInterpolation)
+
+                if spec.points.count <= 8 {
+                    PointMark(
+                        x: .value("Kategorie", point.label),
+                        y: .value("Wert", point.value)
+                    )
+                    .foregroundStyle(theme.accent)
+                    .symbolSize(30)
+                    .annotation(position: .top, spacing: 4) {
+                        Text(formatValue(point.value))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                }
             }
             .chartYAxis {
                 AxisMarks(position: .leading)
@@ -164,10 +189,7 @@ struct ChartCardView: View {
     }
 
     private func formatValue(_ val: Double) -> String {
-        if val.truncatingRemainder(dividingBy: 1) == 0 {
-            return String(format: "%.0f", val)
-        }
-        return String(format: "%.1f", val)
+        GermanNumberFormatter.format(val, maxDecimals: 2)
     }
 
     @MainActor

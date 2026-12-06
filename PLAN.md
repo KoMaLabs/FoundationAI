@@ -2,11 +2,11 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.7 – GitHub aktiv, Hintergrund-Fertigrechnen & stummer Fertig-Hinweis)
+## Übergabe (Stand 2026-12-06, Version 2.8 – Zeitbewusstsein, Kalender-Anker & klügeres Diagramm-Verständnis)
 
 **Wo wir stehen:**
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.7) sind mit klarer Schritt-für-Schritt-Historie gepusht; Max kann das Projekt ab sofort nach `Doku/ZWEITER-MAC.md` klonen, und die `AKTIV.lock`-Ampel ist für beide KIs scharf.
-- **Version 2.7** ergänzt das **Hintergrund-Fertigrechnen** (`BackgroundCompletionService` via `beginBackgroundTask`, ~25–30 s) inklusive stummem, unaufdringlichem Fertig-Banner, das sich von selbst wieder aus der Mitteilungszentrale aufräumt (umschaltbar in den Einstellungen).
+- **Version 2.8** gibt Apples On-Device-Modell echtes **Zeitbewusstsein** (`TemporalContextFormatter`: verbindliche Kalender-Anker für *Heute/Gestern/Vorgestern/Morgen/Vor 1 Jahr* sowie Zeitstempel, Alter & Pausen-Abstände an allen Chat-Nachrichten) und macht das **Diagramm-Werkzeug deutlich klüger** (`ChartValueMode` unterscheidet Einzelwerte vs. kumulierte Zählerstände vs. Zustandswerte, keine falschen Summen mehr, deutsche Datums- & Zahlenformatierung, Auto-Web-Entschärfung bei persönlichen Daten).
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.8) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -15,7 +15,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.7 auf beiden Geräten testen (Hintergrund-Fertigrechnen + stummes Banner, Python-Ausführung + Offline-Vorladen, Tabellen, GPS-Wetter, reines Schwarz + schwebende einklappbare Glass-Seitenleiste) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.8 auf beiden Geräten testen (Zeitbewusstsein mit „gestern / heute / vor einem Jahr“ & Chat-Pausen, Zählerstand-Diagramm ohne falsche Summe, Hintergrund-Fertigrechnen + stummes Banner, Python-Ausführung, Tabellen, GPS-Wetter) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -25,6 +25,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.8** Echtes Zeitbewusstsein (`TemporalContextFormatter`: fertige deutsche Kalender-Anker + Zeitstempel/Alter/Pausen an jeder Chat-Nachricht), klügere Diagramme (`ChartValueMode` für Einzelwerte vs. Zählerstände vs. Zustandswerte ohne falsche Summen, automatische ISO→Deutsch-Datumsnormalisierung, `GermanNumberFormatter`, Punkt-Werte & `.linear`-Linien) sowie Verständnis-Feinschliff & Auto-Web-Entschärfung bei persönlichen Daten (Konrad, 2026-12-06).
 - **2.7** GitHub-Repository `KoMaLabs/FoundationAI` mit vollständiger Commit-Historie verknüpft, `AKTIV.lock` scharf geschaltet, Hintergrund-Fertigrechnen (`BackgroundCompletionService` via `beginBackgroundTask`) und stummes, selbst-aufräumendes Fertig-Banner eingebaut (Konrad, 2026-12-06).
 - **2.6** Horizontal scrollbare Markdown-Tabellen im Chat (`MarkdownBlock.table` + `MarkdownTableCard`), deutsches Datumsformat statt `YYYY-MM-DD` (`GermanDateFormatter` in `WebSearchService` & Prompt) und schneller Mikrofon-Start auf eigener Audio-Queue (`VoiceService` `ActiveAudioBridge`) (Konrad, 2026-12-06).
 - **2.5** Reines OLED-Schwarz im Dark Mode, 6 wählbare Akzent-Nuancen (Standard: neutrales Graphit), einheitliche animierte schwebende Liquid-Glass-Seitenleiste oben/links/unten bündig auf zugeklapptem & aufgeklapptem iPhone Duo (komplett einklappbar für 100 % Chat-Breite) & `StylePickerView` mit klaren Erklärungen & Beispielen für alle 5 Antwort-Stile (Konrad, 2026-12-06).

@@ -212,8 +212,15 @@ public enum WebSearchHeuristics {
         "welcher stadt", "welchen ort", "wo befindest du dich", "deine stadt", "deinen ort", "gewünschten ort"
     ]
 
-    private static let liveKeywords: [String] = [
-        "gestern", "heute", "aktuell", "aktuelle", "aktuellen", "aktueller",
+    private static let personalContextCues: [String] = [
+        "grafik", "diagramm", "chart", "plot", "plotten", "zählerstand", "zaehlerstand",
+        "stromverbrauch", "stromzähler", "mein verbrauch", "meinen verbrauch",
+        "meine ausgaben", "mein gewicht", "ich hatte", "ich habe ", "ich bin heute",
+        "tagebuch", "notiz", "rechne ", "berechne "
+    ]
+
+    private static let strongLiveKeywords: [String] = [
+        "aktuell", "aktuelle", "aktuellen", "aktueller",
         "gerade eben", "zurzeit", "momentan", "derzeit", "neueste", "neuesten",
         "nachrichten", "news", "tagesschau", "schlagzeilen",
         "gewonnen", "ergebnis", "spielstand", "tabelle", "bundesliga", "champions league",
@@ -224,6 +231,10 @@ public enum WebSearchHeuristics {
         "wann spielt", "wann startet", "wann kommt", "kinoprogramm",
         "öffnungszeiten", "fahrplan", "streik", "stau",
         "im internet", "google mal", "such mal", "recherchiere", "schau nach"
+    ]
+
+    private static let softTimeLiveKeywords: [String] = [
+        "gestern", "heute"
     ]
 
     public static func detectIntent(for prompt: String, recentHistory: [ChatMessage] = []) -> WebSearchIntent {
@@ -264,7 +275,13 @@ public enum WebSearchHeuristics {
         }
 
         // 4. Allgemeine tagesaktuelle Live-Websuche
-        if liveKeywords.contains(where: lower.contains) {
+        if strongLiveKeywords.contains(where: lower.contains) {
+            return .liveSearch(query: cleanSearchQuery(from: trimmed))
+        }
+
+        // „heute“ / „gestern“ allein nur dann als Websuche werten, wenn es keine persönliche Daten-/Diagramm-Anfrage ist.
+        if softTimeLiveKeywords.contains(where: lower.contains),
+           !personalContextCues.contains(where: lower.contains) {
             return .liveSearch(query: cleanSearchQuery(from: trimmed))
         }
 
@@ -377,6 +394,59 @@ public enum ChartKind: String, Codable, CaseIterable, Sendable, Equatable {
     }
 }
 
+public enum ChartValueMode: String, Codable, CaseIterable, Sendable, Equatable {
+    /// Unabhängige Einzelwerte pro Eintrag (z. B. Tagesausgaben, täglicher Verbrauch) → Summe & Ø sinnvoll.
+    case discrete
+    /// Aufsummierter Stand / Zählerstand (z. B. Stromzähler, Kilometerstand) → KEINE Summe, sondern Veränderung (Δ) & letzter Stand.
+    case cumulative
+    /// Zustandswert / Messwert (z. B. Temperatur, Gewicht, Kontostand) → KEINE Summe, sondern Spanne & Veränderung (Δ).
+    case level
+
+    public static func fromFlexible(_ raw: String) -> ChartValueMode {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "cumulative", "kumulativ", "kumuliert", "zählerstand", "zaehlerstand", "zähler", "zaehler", "stand", "gesamtstand", "meter", "laufend":
+            return .cumulative
+        case "level", "zustand", "messwert", "bestand", "temperatur", "gewicht", "kontostand", "preis", "kurs", "gauge":
+            return .level
+        default:
+            return .discrete
+        }
+    }
+
+    /// Bestimmt den sinnvollsten Wert-Modus – respektiert explizite Modell-Angaben und fängt offensichtliche Zählerstände/Zustandswerte ab.
+    public static func resolve(raw: String, title: String, unit: String) -> ChartValueMode {
+        let explicit = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !explicit.isEmpty {
+            let parsed = fromFlexible(explicit)
+            if parsed != .discrete {
+                return parsed
+            }
+        }
+
+        let titleLower = title.lowercased()
+        let unitLower = unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let cumulativeCues = [
+            "zählerstand", "zaehlerstand", "stromzähler", "stromzaehler", "gaszähler", "wasserzähler",
+            "kilometerstand", "km-stand", "gesamtstand", "kumul", "gesamtersparnis"
+        ]
+        if cumulativeCues.contains(where: titleLower.contains) {
+            return .cumulative
+        }
+
+        let levelCues = [
+            "temperatur", "gewicht", "körpergewicht", "kontostand", "saldo", "puls", "herzfrequenz",
+            "blutdruck", "akkustand", "batterie", "luftfeuchtigkeit", "preis", "aktienkurs", "kurs"
+        ]
+        let levelUnits: Set<String> = ["°c", "°f", "c", "kg", "bpm", "%", "mmhg", "hpa"]
+        if levelCues.contains(where: titleLower.contains) || levelUnits.contains(unitLower) {
+            return .level
+        }
+
+        return .discrete
+    }
+}
+
 public struct ChartDataPoint: Identifiable, Codable, Sendable, Equatable {
     public var id: UUID
     public var label: String
@@ -398,10 +468,9 @@ public struct ChartDataPoint: Identifiable, Codable, Sendable, Equatable {
         label = try c.decode(String.self, forKey: .label)
         if let num = try? c.decode(Double.self, forKey: .value) {
             value = num
-        } else if let str = try? c.decode(String.self, forKey: .value) {
-            let normalized = str.replacingOccurrences(of: ",", with: ".")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            value = Double(normalized) ?? 0
+        } else if let str = try? c.decode(String.self, forKey: .value),
+                  let parsed = ChartSpecParser.extractFirstNumber(from: str) {
+            value = parsed
         } else {
             value = 0
         }
@@ -414,19 +483,36 @@ public struct ChartSpec: Identifiable, Codable, Sendable, Equatable {
     public var kind: ChartKind
     public var unit: String
     public var points: [ChartDataPoint]
+    public var valueMode: ChartValueMode
 
     public init(
         id: UUID = UUID(),
         title: String,
         kind: ChartKind = .bar,
         unit: String = "",
-        points: [ChartDataPoint]
+        points: [ChartDataPoint],
+        valueMode: ChartValueMode = .discrete
     ) {
         self.id = id
         self.title = title
         self.kind = kind
         self.unit = unit
         self.points = points
+        self.valueMode = valueMode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, kind, unit, points, valueMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        kind = try c.decode(ChartKind.self, forKey: .kind)
+        unit = try c.decodeIfPresent(String.self, forKey: .unit) ?? ""
+        points = try c.decodeIfPresent([ChartDataPoint].self, forKey: .points) ?? []
+        valueMode = try c.decodeIfPresent(ChartValueMode.self, forKey: .valueMode) ?? .discrete
     }
 
     public var totalValue: Double {
@@ -437,10 +523,46 @@ public struct ChartSpec: Identifiable, Codable, Sendable, Equatable {
         guard !points.isEmpty else { return 0 }
         return totalValue / Double(points.count)
     }
+
+    public var deltaValue: Double? {
+        guard let first = points.first, let last = points.last, points.count >= 2 else { return nil }
+        return last.value - first.value
+    }
+
+    public var minValue: Double? {
+        points.map(\.value).min()
+    }
+
+    public var maxValue: Double? {
+        points.map(\.value).max()
+    }
+
+    /// Kompakte Kennzahlen-Zeile für die Diagramm-Karte – zeigt bei Zählerständen/Zustandswerten niemals eine unsinnige Summe.
+    public var summaryFooterText: String {
+        guard points.count >= 2 else { return "" }
+        let suffix = unit.isEmpty ? "" : " \(unit)"
+        switch valueMode {
+        case .discrete:
+            let sumStr = GermanNumberFormatter.format(totalValue, maxDecimals: 1)
+            let avgStr = GermanNumberFormatter.format(averageValue, maxDecimals: 1)
+            return "Σ \(sumStr)\(suffix) · Ø \(avgStr)\(suffix)"
+        case .cumulative:
+            let delta = deltaValue ?? 0
+            let deltaStr = GermanNumberFormatter.formatSigned(delta, maxDecimals: 1)
+            let latestStr = GermanNumberFormatter.format(points.last?.value ?? 0, maxDecimals: 1)
+            return "Δ \(deltaStr)\(suffix) · Stand \(latestStr)\(suffix)"
+        case .level:
+            let minStr = GermanNumberFormatter.format(minValue ?? 0, maxDecimals: 1)
+            let maxStr = GermanNumberFormatter.format(maxValue ?? 0, maxDecimals: 1)
+            let deltaStr = GermanNumberFormatter.formatSigned(deltaValue ?? 0, maxDecimals: 1)
+            return "\(minStr)–\(maxStr)\(suffix) · Δ \(deltaStr)\(suffix)"
+        }
+    }
 }
 
 public enum ChartSpecParser {
-    /// Parst kompakte Datenpaare wie „01.12.=12.5; 02.12.=15; 03.12.=9,2“ oder JSON-Array.
+    /// Parst kompakte Datenpaare wie „01.12.=12.5; 02.12.=15; 03.12.=9,2“ oder JSON-Array
+    /// und normalisiert ISO-Daten (`YYYY-MM-DD`) automatisch ins deutsche Datumsformat.
     public static func parsePoints(from raw: String) -> [ChartDataPoint] {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
@@ -449,7 +571,7 @@ public enum ChartSpecParser {
            let data = trimmed.data(using: .utf8),
            let decoded = try? JSONDecoder().decode([ChartDataPoint].self, from: data),
            !decoded.isEmpty {
-            return decoded
+            return normalizeDateLabels(decoded)
         }
 
         let entries = trimmed
@@ -472,17 +594,59 @@ public enum ChartSpecParser {
                 points.append(ChartDataPoint(label: label, value: numeric))
             }
         }
-        return points
+        return normalizeDateLabels(points)
     }
 
-    private static func extractFirstNumber(from text: String) -> Double? {
-        let pattern = #"-?\d+(?:[.,]\d+)?"#
+    private static func normalizeDateLabels(_ points: [ChartDataPoint]) -> [ChartDataPoint] {
+        let parsedYears: [Int?] = points.map { GermanDateFormatter.parseISODateComponents($0.label)?.year }
+        let uniqueYears = Set(parsedYears.compactMap { $0 })
+        let includeYear = uniqueYears.count > 1
+
+        return points.map { point in
+            let normalized = GermanDateFormatter.formatISODateNumeric(point.label, includeYear: includeYear)
+            return ChartDataPoint(id: point.id, label: normalized, value: point.value)
+        }
+    }
+
+    public static func extractFirstNumber(from text: String) -> Double? {
+        let pattern = #"-?\d+(?:[.,]\d+)*"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let range = Range(match.range, in: text) else {
             return nil
         }
-        let normalized = String(text[range]).replacingOccurrences(of: ",", with: ".")
+
+        let raw = String(text[range])
+        let dotCount = raw.filter { $0 == "." }.count
+        let commaCount = raw.filter { $0 == "," }.count
+
+        let normalized: String
+        if dotCount > 0 && commaCount > 0 {
+            // Beide Trenner vorhanden: das letzte Zeichen ist der Dezimaltrenner, das andere Tausendertrenner.
+            if let lastDot = raw.lastIndex(of: "."), let lastComma = raw.lastIndex(of: ",") {
+                if lastComma > lastDot {
+                    // Deutsch: 1.062,5 -> 1062.5
+                    normalized = raw.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+                } else {
+                    // Englisch: 1,062.5 -> 1062.5
+                    normalized = raw.replacingOccurrences(of: ",", with: "")
+                }
+            } else {
+                normalized = raw.replacingOccurrences(of: ",", with: ".")
+            }
+        } else if dotCount > 1 {
+            // Mehrere Punkte: deutsche Tausendertrenner (1.234.567)
+            normalized = raw.replacingOccurrences(of: ".", with: "")
+        } else if commaCount > 1 {
+            // Mehrere Kommas: englische Tausendertrenner (1,234,567)
+            normalized = raw.replacingOccurrences(of: ",", with: "")
+        } else if commaCount == 1 {
+            // Einzelnes Komma im Deutschen: Dezimalkomma (12,5 / 1000,65)
+            normalized = raw.replacingOccurrences(of: ",", with: ".")
+        } else {
+            normalized = raw
+        }
+
         return Double(normalized)
     }
 }
@@ -1020,8 +1184,22 @@ public enum InstructionComposer {
         sections.append(AssistantPreset.byID(presetID).systemInstructions)
 
         if let currentDateDescription, !currentDateDescription.isEmpty {
-            sections.append("Aktuelles Datum & Uhrzeit: \(currentDateDescription).")
+            if currentDateDescription.contains("\n") {
+                sections.append(currentDateDescription)
+            } else {
+                sections.append("Aktuelles Datum & Uhrzeit: \(currentDateDescription).")
+            }
         }
+
+        sections.append(
+            """
+            Zeit- & Zahlenverständnis:
+            - Nutze die obigen Kalender-Anker (Heute, Gestern, Vorgestern, Morgen, Vor einem Jahr) exakt, statt relative Daten im Kopf auszurechnen.
+            - Beachte die Zeitstempel `[…]` am Anfang von Chat-Nachrichten: Sie zeigen, wann etwas geschrieben wurde und wie viel Zeit seither vergangen ist.
+            - Unterscheide klar zwischen Einzelwerten (z. B. 8 kWh Verbrauch an einem Tag) und aufsummierten Zählerständen bzw. Beständen (z. B. Stromzähler, Kilometerstand, Kontostand, Gewicht). Addiere Zählerstände oder Bestände NIEMALS zusammen – berechne stattdessen die Veränderung (Differenz = neuer Stand minus alter Stand).
+            - Wenn eine diktierte Zahl offensichtlich zerrissen oder widersprüchlich wirkt (z. B. „1000 65“ direkt nach „1062“), weise kurz und freundlich auf den möglichen Diktatfehler hin oder frag nach, statt still eine falsche Kommazahl zu raten.
+            """
+        )
 
         let custom = globalCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty {
@@ -1055,7 +1233,7 @@ public enum InstructionComposer {
         var toolHints: [String] = []
         toolHints.append("Formatierung: Nutze für Daten immer das deutsche Format (z. B. 06.12.2026 oder So., 06.12.), niemals YYYY-MM-DD. Wenn sich Werte gut vergleichen lassen (z. B. Wettervorhersage über mehrere Tage, Zeitpläne, Vergleiche, Kosten), stelle sie übersichtlich als Markdown-Tabelle (`| Tag | Tiefst | Höchst | Wetter |`) dar.")
         if hasChartTool {
-            toolHints.append("Nutze `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Ausgaben, Messwerte über Daten) als Grafik oder Diagramm sehen möchte – die App zeichnet dann sofort ein echtes Diagramm direkt im Chat.")
+            toolHints.append("Nutze `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Zählerstände, Ausgaben, Messwerte über Daten) als Grafik oder Diagramm sehen möchte – die App zeichnet dann sofort ein echtes Diagramm direkt im Chat. Wähle bei Verläufen über Daten standardmäßig `kind: \"line\"`, bei Zählerständen/Beständen unbedingt `valueMode: \"cumulative\"` (oder `\"level\"` bei Temperatur/Gewicht/Kontostand) und nutze immer deutsches Datumsformat (z. B. 05.12.2026).")
         }
         toolHints.append("Python-Code-Ausführung: Die App kann jeden ```python Codeblock (mit Standardbibliothek, numpy und matplotlib.pyplot inkl. plt.show()) direkt per Knopfdruck auf dem Gerät ausführen. Wenn der Nutzer nach Python-Code, Berechnungen oder matplotlib-Plots fragt, schreibe sauberen, sofort ausführbaren ```python Code.")
         if hasWebSearchTool {
@@ -1132,16 +1310,18 @@ public enum CrossChatReferenceResolver {
 
             // Nimm die aussagekräftigsten jüngsten Nachrichten dieses Chats.
             let recent = valid.suffix(6)
-            var lines: [String] = ["[Chat: „\(convo.title)“]"]
+            let updatedStamp = TemporalContextFormatter.shortDateStamp(for: convo.updatedAt)
+            var lines: [String] = ["[Chat: „\(convo.title)“ · Stand: \(updatedStamp)]"]
             var used = lines[0].count
 
             for msg in recent {
                 let speaker = msg.role == .user ? "Nutzer" : "KI"
+                let msgStamp = TemporalContextFormatter.shortDateStamp(for: msg.createdAt)
                 let flat = msg.text
                     .replacingOccurrences(of: "\n", with: " ")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 let piece = flat.count > 260 ? String(flat.prefix(257)) + "…" : flat
-                let line = "- \(speaker): \(piece)"
+                let line = "- \(speaker) (\(msgStamp)): \(piece)"
                 if used + line.count + 1 > maxCharactersPerChat { break }
                 lines.append(line)
                 used += line.count + 1
@@ -1357,7 +1537,7 @@ public enum ConversationWindowBuilder {
         let docTokens = message.attachments.reduce(0) { acc, att in
             acc + estimateTokens(for: att.extractedText ?? "") + (att.isImage ? 120 : 10)
         }
-        return estimateTokens(for: message.text) + docTokens + 12
+        return estimateTokens(for: message.text) + docTokens + 22
     }
 
     public static func buildWindow(
@@ -1623,29 +1803,65 @@ public struct SpeechTranscriptAccumulator: Sendable, Equatable {
     }
 }
 
-// MARK: - Deutsches Datumsformat für API-Daten (z. B. Open-Meteo „2026-12-06“ → „So., 06.12.“)
+// MARK: - Deutsches Datums- & Zahlenformat sowie Zeitbewusstsein
+
+public enum GermanNumberFormatter {
+    /// Formatiert Zahlen sauber nach deutschem Standard (Komma als Dezimaltrenner, Punkt als Tausender ab 1.000).
+    public static func format(_ value: Double, maxDecimals: Int = 2) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = abs(value) >= 1000
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = max(0, maxDecimals)
+        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
+    }
+
+    /// Formatiert Differenzen mit klarem Vorzeichen (z. B. „+1.053“ oder „-2,5“).
+    public static func formatSigned(_ value: Double, maxDecimals: Int = 2) -> String {
+        let formatted = format(abs(value), maxDecimals: maxDecimals)
+        if value > 0.0001 {
+            return "+\(formatted)"
+        } else if value < -0.0001 {
+            return "−\(formatted)"
+        } else {
+            return "0"
+        }
+    }
+}
 
 public enum GermanDateFormatter {
-    public static func formatISODate(_ isoDate: String) -> String {
+    public static func parseISODateComponents(_ isoDate: String) -> (year: Int, month: Int, day: Int)? {
         let trimmed = isoDate.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = trimmed.split(separator: "-")
         guard parts.count == 3,
+              parts[0].count == 4,
               let year = Int(parts[0]),
               let month = Int(parts[1]),
-              let day = Int(parts[2]) else {
+              let day = Int(parts[2]),
+              (1...12).contains(month),
+              (1...31).contains(day) else {
+            return nil
+        }
+        return (year, month, day)
+    }
+
+    public static func formatISODate(_ isoDate: String) -> String {
+        let trimmed = isoDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = parseISODateComponents(trimmed) else {
             return trimmed
         }
 
         var comps = DateComponents()
-        comps.year = year
-        comps.month = month
-        comps.day = day
+        comps.year = parsed.year
+        comps.month = parsed.month
+        comps.day = parsed.day
         comps.hour = 12
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "de_DE")
 
         guard let date = calendar.date(from: comps) else {
-            return String(format: "%02d.%02d.%04d", day, month, year)
+            return String(format: "%02d.%02d.%04d", parsed.day, parsed.month, parsed.year)
         }
 
         let formatter = DateFormatter()
@@ -1653,6 +1869,185 @@ public enum GermanDateFormatter {
         formatter.locale = Locale(identifier: "de_DE")
         formatter.dateFormat = "EE, dd.MM."
         return formatter.string(from: date)
+    }
+
+    /// Wandelt `YYYY-MM-DD` kompakt in `dd.MM.yyyy` oder `dd.MM.` (ideal für Diagramm-Achsen).
+    public static func formatISODateNumeric(_ isoDate: String, includeYear: Bool) -> String {
+        let trimmed = isoDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = parseISODateComponents(trimmed) else {
+            return trimmed
+        }
+        if includeYear {
+            return String(format: "%02d.%02d.%04d", parsed.day, parsed.month, parsed.year)
+        }
+        return String(format: "%02d.%02d.", parsed.day, parsed.month)
+    }
+}
+
+/// Liefert dem On-Device-Modell eindeutige Kalender-Anker (Heute, Gestern, Vor 1 Jahr …)
+/// sowie kompakte Zeitstempel und Pausen-Hinweise für den gesamten Chatverlauf.
+public enum TemporalContextFormatter {
+    private static let germanLocale = Locale(identifier: "de_DE")
+
+    public static func buildDateAnchors(now: Date = Date(), calendar: Calendar = .current) -> String {
+        var cal = calendar
+        cal.locale = germanLocale
+
+        let fullDayFormatter = DateFormatter()
+        fullDayFormatter.calendar = cal
+        fullDayFormatter.locale = germanLocale
+        fullDayFormatter.timeZone = cal.timeZone
+        fullDayFormatter.dateFormat = "EEEE, dd.MM.yyyy"
+
+        let timeFormatter = DateFormatter()
+        timeFormatter.calendar = cal
+        timeFormatter.locale = germanLocale
+        timeFormatter.timeZone = cal.timeZone
+        timeFormatter.dateFormat = "HH:mm"
+
+        let shortDateFormatter = DateFormatter()
+        shortDateFormatter.calendar = cal
+        shortDateFormatter.locale = germanLocale
+        shortDateFormatter.timeZone = cal.timeZone
+        shortDateFormatter.dateFormat = "dd.MM.yyyy"
+
+        let todayStr = "\(fullDayFormatter.string(from: now)), \(timeFormatter.string(from: now)) Uhr"
+        let yesterday = cal.date(byAdding: .day, value: -1, to: now) ?? now
+        let dayBeforeYesterday = cal.date(byAdding: .day, value: -2, to: now) ?? now
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now) ?? now
+        let oneYearAgo = cal.date(byAdding: .year, value: -1, to: now) ?? now
+
+        return """
+        Verbindliche Kalender-Anker (lies relative Daten direkt hier ab):
+        - Heute / Jetzt: \(todayStr)
+        - Gestern: \(fullDayFormatter.string(from: yesterday))
+        - Vorgestern: \(fullDayFormatter.string(from: dayBeforeYesterday))
+        - Morgen: \(fullDayFormatter.string(from: tomorrow))
+        - Heute vor einem Jahr: \(shortDateFormatter.string(from: oneYearAgo))
+        """
+    }
+
+    public static func shortDateStamp(for date: Date, calendar: Calendar = .current) -> String {
+        var cal = calendar
+        cal.locale = germanLocale
+        let formatter = DateFormatter()
+        formatter.calendar = cal
+        formatter.locale = germanLocale
+        formatter.timeZone = cal.timeZone
+        formatter.dateFormat = "dd.MM.yyyy"
+        return formatter.string(from: date)
+    }
+
+    public static func formatElapsed(seconds rawSeconds: TimeInterval) -> String {
+        let seconds = max(0, rawSeconds)
+        if seconds < 45 {
+            return "gerade eben"
+        }
+        let minutes = Int(round(seconds / 60))
+        if minutes < 60 {
+            return "\(minutes) Min."
+        }
+        let hours = Int(seconds / 3600)
+        if hours < 24 {
+            let remMinutes = Int((seconds.truncatingRemainder(dividingBy: 3600)) / 60)
+            if hours < 6 && remMinutes >= 5 {
+                return "\(hours) Std. \(remMinutes) Min."
+            }
+            return "\(hours) Std."
+        }
+        let days = Int(round(seconds / 86_400))
+        if days == 1 {
+            return "1 Tag"
+        }
+        if days < 14 {
+            return "\(days) Tage"
+        }
+        let weeks = Int(round(Double(days) / 7.0))
+        if days < 45 {
+            return weeks == 1 ? "1 Woche" : "\(weeks) Wochen"
+        }
+        let months = Int(round(Double(days) / 30.0))
+        if months < 12 {
+            return months == 1 ? "1 Monat" : "\(months) Monate"
+        }
+        let years = Int(round(Double(days) / 365.0))
+        return years == 1 ? "1 Jahr" : "\(years) Jahre"
+    }
+
+    public static func formatDayAndTime(for date: Date, relativeTo now: Date, calendar: Calendar = .current) -> String {
+        var cal = calendar
+        cal.locale = germanLocale
+
+        let timeFormatter = DateFormatter()
+        timeFormatter.calendar = cal
+        timeFormatter.locale = germanLocale
+        timeFormatter.timeZone = cal.timeZone
+        timeFormatter.dateFormat = "HH:mm"
+        let timeStr = timeFormatter.string(from: date)
+
+        let startOfNow = cal.startOfDay(for: now)
+        let startOfDate = cal.startOfDay(for: date)
+        let dayDiff = cal.dateComponents([.day], from: startOfDate, to: startOfNow).day ?? 0
+
+        if dayDiff == 0 {
+            return "Heute, \(timeStr)"
+        } else if dayDiff == 1 {
+            return "Gestern, \(timeStr)"
+        } else if dayDiff == 2 {
+            return "Vorgestern, \(timeStr)"
+        }
+
+        let sameYear = cal.component(.year, from: date) == cal.component(.year, from: now)
+        let dateFormatter = DateFormatter()
+        dateFormatter.calendar = cal
+        dateFormatter.locale = germanLocale
+        dateFormatter.timeZone = cal.timeZone
+        dateFormatter.dateFormat = sameYear ? "dd.MM., HH:mm" : "dd.MM.yyyy, HH:mm"
+        return dateFormatter.string(from: date)
+    }
+
+    /// Versieht eine historische Nachricht mit kompaktem Zeitstempel, Alter und ggf. Pausen-Abstand zur Vor-Nachricht.
+    public static func stampHistoryMessage(
+        text: String,
+        createdAt: Date,
+        previousCreatedAt: Date?,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> String {
+        let dayTime = formatDayAndTime(for: createdAt, relativeTo: now, calendar: calendar)
+        let ageSeconds = max(0, now.timeIntervalSince(createdAt))
+        let ageStr = ageSeconds < 45 ? "gerade eben" : "vor \(formatElapsed(seconds: ageSeconds))"
+
+        var parts: [String] = [dayTime, ageStr]
+
+        if let prev = previousCreatedAt {
+            let gap = createdAt.timeIntervalSince(prev)
+            if gap >= 300 {
+                parts.append("nach \(formatElapsed(seconds: gap)) Pause")
+            }
+        }
+
+        return "[\(parts.joined(separator: " · "))]\n\(text)"
+    }
+
+    /// Versieht die aktuelle Nutzer-Nachricht mit aktuellem Zeitstempel und Abstand zur letzten Nachricht im Verlauf.
+    public static func stampCurrentPrompt(
+        text: String,
+        lastHistoryMessageDate: Date?,
+        now: Date,
+        calendar: Calendar = .current
+    ) -> String {
+        let dayTime = formatDayAndTime(for: now, relativeTo: now, calendar: calendar)
+        var parts: [String] = ["Jetzt: \(dayTime)"]
+        if let lastDate = lastHistoryMessageDate {
+            let gap = max(0, now.timeIntervalSince(lastDate))
+            if gap < 45 {
+                parts.append("letzte Nachricht gerade eben")
+            } else {
+                parts.append("letzte Nachricht vor \(formatElapsed(seconds: gap))")
+            }
+        }
+        return "[\(parts.joined(separator: " · "))]\n\(text)"
     }
 }
 
