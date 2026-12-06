@@ -83,8 +83,10 @@ struct RootView: View {
                         .zIndex(1)
                 }
 
-                // Schwebende Liquid-Glass-Seitenleiste (immer gemountet → butterweiche Slide-Animation von links,
-                // und oben, links & unten bündig ohne großen Leerraum am Boden!)
+                // Schwebende Liquid-Glass-Seitenleiste mit nativer konzentrischer Display-Rundung (`ConcentricRectangle`),
+                // sodass der Radius auf iPhone, iPhone Duo (zu & aufgeklappt), iPad und Mac exakt zum Display passt!
+                let sidebarShape = ConcentricRectangle(corners: .concentric(minimum: .fixed(18)), isUniform: true)
+
                 SidebarView(
                     store: store,
                     topSafeInset: max(14, proxy.safeAreaInsets.top),
@@ -142,12 +144,28 @@ struct RootView: View {
                 .frame(width: sidebarWidth)
                 .frame(maxHeight: .infinity)
                 .background(
-                    theme.sidebarSurface.opacity(theme.isDark ? 0.74 : 0.65),
-                    in: RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    theme.sidebarSurface.opacity(theme.isDark ? 0.78 : (isWide ? 0.92 : 0.88)),
+                    in: sidebarShape
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous))
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32, style: .continuous))
-                .shadow(color: Color.black.opacity(theme.isDark ? 0.45 : 0.12), radius: 22, x: 4, y: 0)
+                .clipShape(sidebarShape)
+                .glassEffect(.regular, in: sidebarShape)
+                .overlay(
+                    sidebarShape
+                        .stroke(
+                            theme.border.opacity(theme.isDark ? 0.35 : (isWide ? 0.70 : 0.45)),
+                            lineWidth: 0.6
+                        )
+                )
+                .shadow(
+                    color: Color.black.opacity(
+                        isWide
+                            ? (theme.isDark ? 0.22 : 0.03)
+                            : (theme.isDark ? 0.45 : 0.14)
+                    ),
+                    radius: isWide ? 8 : 22,
+                    x: isWide ? 0 : 4,
+                    y: 0
+                )
                 .padding(.leading, edgeInset)
                 .padding(.top, edgeInset)
                 .padding(.bottom, edgeInset)

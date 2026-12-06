@@ -17,7 +17,8 @@ struct ChatReferencePickerView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AppGround()
+                theme.settingsGround
+                    .ignoresSafeArea()
 
                 if candidates.isEmpty {
                     VStack(spacing: 12) {

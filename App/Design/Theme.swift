@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AppAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
@@ -13,6 +14,14 @@ enum AppAppearance: String, CaseIterable, Identifiable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max.fill"
+        case .dark: "moon.fill"
+        }
+    }
+
     var colorScheme: ColorScheme? {
         switch self {
         case .system: nil
@@ -22,7 +31,7 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-/// Wählbare Akzent-Nuance (wie bei ChatGPT) – Standard ist zeitloses neutrales Graphit ohne Blaustich.
+/// Wählbare Akzent-Nuance – 6 kuratierte Favoriten (Graphit als neutraler Standard) plus völlig freie Farbwahl (`custom`).
 enum AccentNuance: String, CaseIterable, Identifiable {
     case graphite
     case sage
@@ -30,6 +39,9 @@ enum AccentNuance: String, CaseIterable, Identifiable {
     case coral
     case ocean
     case lavender
+    case custom
+
+    static let presets: [AccentNuance] = [.graphite, .sage, .amber, .coral, .ocean, .lavender]
 
     var id: String { rawValue }
 
@@ -41,6 +53,7 @@ enum AccentNuance: String, CaseIterable, Identifiable {
         case .coral: "Koralle"
         case .ocean: "Ozean"
         case .lavender: "Lavendel"
+        case .custom: "Eigene Farbe"
         }
     }
 
@@ -52,10 +65,11 @@ enum AccentNuance: String, CaseIterable, Identifiable {
         case .coral: Color(hex: 0xCC5548)
         case .ocean: Color(hex: 0x3A66D6)
         case .lavender: Color(hex: 0x7A5CD6)
+        case .custom: Color(hex: 0x3A66D6)
         }
     }
 
-    fileprivate func colors(isDark: Bool) -> (accent: Color, soft: Color, bubble: Color, bubbleText: Color, accentButtonForeground: Color) {
+    fileprivate func colors(isDark: Bool, customHex: String) -> (accent: Color, soft: Color, bubble: Color, bubbleText: Color, accentButtonForeground: Color) {
         switch self {
         case .graphite:
             if isDark {
@@ -69,7 +83,7 @@ enum AccentNuance: String, CaseIterable, Identifiable {
             } else {
                 return (
                     accent: Color(hex: 0x1C1C1F),
-                    soft: Color(hex: 0xE6E6EA),
+                    soft: Color(hex: 0xEAEAEE),
                     bubble: Color(hex: 0x1C1C1F),
                     bubbleText: Color(hex: 0xFAFAFC),
                     accentButtonForeground: Color(hex: 0xFFFFFF)
@@ -105,17 +119,69 @@ enum AccentNuance: String, CaseIterable, Identifiable {
             } else {
                 return (Color(hex: 0x6B4ED1), Color(hex: 0xEEE9FC), Color(hex: 0x523B9E), Color(hex: 0xFFFFFF), Color(hex: 0xFFFFFF))
             }
+        case .custom:
+            return Self.deriveCustomPalette(fromHex: customHex, isDark: isDark)
+        }
+    }
+
+    /// Erzeugt aus jeder frei gewählten Farbe harmonische, kontraststarke Varianten für Hell- und Dunkelmodus.
+    private static func deriveCustomPalette(
+        fromHex hex: String,
+        isDark: Bool
+    ) -> (accent: Color, soft: Color, bubble: Color, bubbleText: Color, accentButtonForeground: Color) {
+        let rgb = Color.parseRGB(fromHex: hex) ?? (r: 0.23, g: 0.40, b: 0.84)
+        let lum = Color.relativeLuminance(r: rgb.r, g: rgb.g, b: rgb.b)
+
+        if isDark {
+            // Auf reinem Schwarz sehr dunkle Farben sanft aufhellen, damit Icons & Links lesbar bleiben.
+            let accentRGB: (r: Double, g: Double, b: Double) = lum < 0.20
+                ? Color.blend(rgb, with: (1, 1, 1), factor: 0.38)
+                : rgb
+            let accentLum = Color.relativeLuminance(r: accentRGB.r, g: accentRGB.g, b: accentRGB.b)
+            let softRGB = Color.blend(accentRGB, with: (0.04, 0.04, 0.05), factor: 0.78)
+            // Edle, gut lesbare Nutzer-Blase im Dunkelmodus
+            let bubbleRGB = Color.blend(rgb, with: (0.08, 0.08, 0.10), factor: lum > 0.50 ? 0.58 : 0.35)
+            let bubbleLum = Color.relativeLuminance(r: bubbleRGB.r, g: bubbleRGB.g, b: bubbleRGB.b)
+
+            return (
+                accent: Color(.sRGB, red: accentRGB.r, green: accentRGB.g, blue: accentRGB.b, opacity: 1),
+                soft: Color(.sRGB, red: softRGB.r, green: softRGB.g, blue: softRGB.b, opacity: 1),
+                bubble: Color(.sRGB, red: bubbleRGB.r, green: bubbleRGB.g, blue: bubbleRGB.b, opacity: 1),
+                bubbleText: bubbleLum > 0.52 ? Color(hex: 0x111113) : Color(hex: 0xF7F7FA),
+                accentButtonForeground: accentLum > 0.54 ? Color(hex: 0x111113) : Color(hex: 0xFFFFFF)
+            )
+        } else {
+            // Auf reinem Weiß extrem helle Farben behutsam abdunkeln, damit Text/Symbole klar bleiben.
+            let accentRGB: (r: Double, g: Double, b: Double) = lum > 0.72
+                ? Color.blend(rgb, with: (0.08, 0.08, 0.10), factor: 0.42)
+                : rgb
+            let accentLum = Color.relativeLuminance(r: accentRGB.r, g: accentRGB.g, b: accentRGB.b)
+            let softRGB = Color.blend(accentRGB, with: (1, 1, 1), factor: 0.86)
+            let bubbleRGB = lum > 0.75 ? Color.blend(rgb, with: (0.10, 0.10, 0.12), factor: 0.35) : rgb
+            let bubbleLum = Color.relativeLuminance(r: bubbleRGB.r, g: bubbleRGB.g, b: bubbleRGB.b)
+
+            return (
+                accent: Color(.sRGB, red: accentRGB.r, green: accentRGB.g, blue: accentRGB.b, opacity: 1),
+                soft: Color(.sRGB, red: softRGB.r, green: softRGB.g, blue: softRGB.b, opacity: 1),
+                bubble: Color(.sRGB, red: bubbleRGB.r, green: bubbleRGB.g, blue: bubbleRGB.b, opacity: 1),
+                bubbleText: bubbleLum > 0.56 ? Color(hex: 0x141417) : Color(hex: 0xFFFFFF),
+                accentButtonForeground: accentLum > 0.56 ? Color(hex: 0x141417) : Color(hex: 0xFFFFFF)
+            )
         }
     }
 }
 
-/// Zentrale Farbpalette: im Dark Mode reines OLED-Schwarz (#000000) + leicht abgesetzte neutrale Seitenleiste,
-/// im Hellmodus neutrales klares Papier – Akzentfarbe frei wählbar über `AccentNuance`.
+/// Zentrale Farbpalette:
+/// - Dark Mode: reines OLED-Schwarz (#000000) + leicht abgesetzte neutrale Seitenleiste (#121214).
+/// - Light Mode: klares reines Weiß (#FFFFFF) für den Haupt-Chat + ruhiges Apple-Nebelgrau (#F4F4F6) für die Seitenleiste,
+///   damit beide Flächen im aufgeklappten Zustand harmonisch nebeneinander stehen statt „gelayert“ zu wirken.
 struct AppTheme: Equatable {
     let isDark: Bool
     let nuance: AccentNuance
+    let customAccentHex: String
     let groundTop: Color
     let groundBottom: Color
+    let settingsGround: Color
     let sidebarSurface: Color
     let card: Color
     let secondarySurface: Color
@@ -135,16 +201,18 @@ struct AppTheme: Equatable {
     let userBubbleText: Color
     let codeBackground: Color
 
-    static func make(scheme: ColorScheme, nuance: AccentNuance) -> AppTheme {
+    static func make(scheme: ColorScheme, nuance: AccentNuance, customHex: String = "#3A66D6") -> AppTheme {
         let isDark = (scheme == .dark)
-        let n = nuance.colors(isDark: isDark)
+        let n = nuance.colors(isDark: isDark, customHex: customHex)
 
         if isDark {
             return AppTheme(
                 isDark: true,
                 nuance: nuance,
+                customAccentHex: customHex,
                 groundTop: Color(hex: 0x000000),
                 groundBottom: Color(hex: 0x000000),
+                settingsGround: Color(hex: 0x000000),
                 sidebarSurface: Color(hex: 0x121214),
                 card: Color(hex: 0x141416),
                 secondarySurface: Color(hex: 0x1F1F23),
@@ -168,12 +236,14 @@ struct AppTheme: Equatable {
             return AppTheme(
                 isDark: false,
                 nuance: nuance,
-                groundTop: Color(hex: 0xF8F8FA),
-                groundBottom: Color(hex: 0xF3F3F5),
-                sidebarSurface: Color(hex: 0xFFFFFF),
+                customAccentHex: customHex,
+                groundTop: Color(hex: 0xFFFFFF),
+                groundBottom: Color(hex: 0xFFFFFF),
+                settingsGround: Color(hex: 0xF4F4F6),
+                sidebarSurface: Color(hex: 0xF4F4F6),
                 card: Color(hex: 0xFFFFFF),
-                secondarySurface: Color(hex: 0xECECEF),
-                border: Color(hex: 0xDFDFE4),
+                secondarySurface: Color(hex: 0xECECF0),
+                border: Color(hex: 0xE2E2E7),
                 text: Color(hex: 0x151517),
                 secondaryText: Color(hex: 0x66666E),
                 accent: n.accent,
@@ -187,7 +257,7 @@ struct AppTheme: Equatable {
                 dangerSoft: Color(hex: 0xFBEAE8),
                 userBubble: n.bubble,
                 userBubbleText: n.bubbleText,
-                codeBackground: Color(hex: 0xF2F2F5)
+                codeBackground: Color(hex: 0xF5F5F7)
             )
         }
     }
@@ -233,5 +303,57 @@ extension Color {
         let g = Double((hex >> 8) & 0xFF) / 255.0
         let b = Double(hex & 0xFF) / 255.0
         self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    }
+
+    init(hexString: String, fallback: Color = Color(hex: 0x3A66D6)) {
+        if let rgb = Self.parseRGB(fromHex: hexString) {
+            self.init(.sRGB, red: rgb.r, green: rgb.g, blue: rgb.b, opacity: 1.0)
+        } else {
+            self = fallback
+        }
+    }
+
+    static func parseRGB(fromHex hexString: String) -> (r: Double, g: Double, b: Double)? {
+        let cleaned = hexString
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "#", with: "")
+        guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else { return nil }
+        return (
+            r: Double((value >> 16) & 0xFF) / 255.0,
+            g: Double((value >> 8) & 0xFF) / 255.0,
+            b: Double(value & 0xFF) / 255.0
+        )
+    }
+
+    static func hexString(from color: Color) -> String {
+        let uiColor = UIColor(color)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        guard uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+            return "#3A66D6"
+        }
+        let ri = max(0, min(255, Int(round(r * 255))))
+        let gi = max(0, min(255, Int(round(g * 255))))
+        let bi = max(0, min(255, Int(round(b * 255))))
+        return String(format: "#%02X%02X%02X", ri, gi, bi)
+    }
+
+    static func relativeLuminance(r: Double, g: Double, b: Double) -> Double {
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    static func blend(
+        _ base: (r: Double, g: Double, b: Double),
+        with target: (r: Double, g: Double, b: Double),
+        factor: Double
+    ) -> (r: Double, g: Double, b: Double) {
+        let t = max(0, min(1, factor))
+        return (
+            r: base.r * (1 - t) + target.r * t,
+            g: base.g * (1 - t) + target.g * t,
+            b: base.b * (1 - t) + target.b * t
+        )
     }
 }

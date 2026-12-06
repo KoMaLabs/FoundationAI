@@ -52,9 +52,11 @@ struct SidebarView: View {
                         onCreateNewChat(store.selectedProjectFilterID)
                     } label: {
                         Image(systemName: "square.and.pencil")
-                            .font(.body.weight(.semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(theme.text)
+                            .offset(x: 1, y: -1.5)
                             .frame(width: 40, height: 40)
+                            .contentShape(Circle())
                             .glassEffect(.regular.interactive(), in: .circle)
                     }
                     .buttonStyle(.plain)
@@ -63,9 +65,10 @@ struct SidebarView: View {
                     if showCollapseButton {
                         Button(action: onCollapse) {
                             Image(systemName: "sidebar.left")
-                                .font(.body.weight(.medium))
+                                .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(theme.secondaryText)
                                 .frame(width: 40, height: 40)
+                                .contentShape(Circle())
                                 .glassEffect(.regular.interactive(), in: .circle)
                         }
                         .buttonStyle(.plain)

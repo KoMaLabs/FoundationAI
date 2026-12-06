@@ -2,11 +2,12 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.8 – Zeitbewusstsein, Kalender-Anker & klügeres Diagramm-Verständnis)
+## Übergabe (Stand 2026-12-06, Version 2.9 – Konzentrische Seitenleiste, Hellmodus, freie Akzentfarbe, neue Einstellungen & minimalistisches App-Icon)
 
 **Wo wir stehen:**
-- **Version 2.8** gibt Apples On-Device-Modell echtes **Zeitbewusstsein** (`TemporalContextFormatter`: verbindliche Kalender-Anker für *Heute/Gestern/Vorgestern/Morgen/Vor 1 Jahr* sowie Zeitstempel, Alter & Pausen-Abstände an allen Chat-Nachrichten) und macht das **Diagramm-Werkzeug deutlich klüger** (`ChartValueMode` unterscheidet Einzelwerte vs. kumulierte Zählerstände vs. Zustandswerte, keine falschen Summen mehr, deutsche Datums- & Zahlenformatierung, Auto-Web-Entschärfung bei persönlichen Daten).
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.8) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.9** verfeinert das komplette Design nach Konrads iPhone-Duo-Feedback: native konzentrische Display-Rundung (`ConcentricRectangle`) für die schwebende Liquid-Glass-Seitenleiste, ausgewogener Hellmodus (reines Weiß im Chat, ruhiges Nebelgrau in der Seitenleiste ohne Gelayert-Schatten), optisch zentrierter „Neuer Chat“-Button, völlig frei wählbare Akzentfarbe per `ColorPicker` inkl. Live-Vorschau, komplett neu gestaltete Einstellungen und ein puristisches neues App-Icon ohne KI-Kitsch.
+- **Version 2.8** brachte echtes Zeitbewusstsein (`TemporalContextFormatter`) und das klügere Diagramm-Werkzeug (`ChartValueMode`).
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.9) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -15,7 +16,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.8 auf beiden Geräten testen (Zeitbewusstsein mit „gestern / heute / vor einem Jahr“ & Chat-Pausen, Zählerstand-Diagramm ohne falsche Summe, Hintergrund-Fertigrechnen + stummes Banner, Python-Ausführung, Tabellen, GPS-Wetter) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo:** Version 2.9 auf beiden Geräten testen (konzentrische Seitenleiste auf aufgeklapptem & zugeklapptem Duo, Hellmodus, freie Akzentfarbe, neue Einstellungen, minimalistisches App-Icon, Zeitbewusstsein & Zählerstand-Diagramm) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -25,6 +26,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.9** Konzentrische Display-Rundung (`ConcentricRectangle`) für die schwebende Liquid-Glass-Seitenleiste, ausgewogener Hellmodus (reines Weiß im Chat, ruhiges `#F4F4F6`-Glass parallel daneben), optisch zentrierter `square.and.pencil`-Button, frei wählbare Akzentfarbe per `ColorPicker` + Live-Vorschau, neu gestaltete ruhige Einstellungen & minimalistisches App-Icon (Konrad, 2026-12-06).
 - **2.8** Echtes Zeitbewusstsein (`TemporalContextFormatter`: fertige deutsche Kalender-Anker + Zeitstempel/Alter/Pausen an jeder Chat-Nachricht), klügere Diagramme (`ChartValueMode` für Einzelwerte vs. Zählerstände vs. Zustandswerte ohne falsche Summen, automatische ISO→Deutsch-Datumsnormalisierung, `GermanNumberFormatter`, Punkt-Werte & `.linear`-Linien) sowie Verständnis-Feinschliff & Auto-Web-Entschärfung bei persönlichen Daten (Konrad, 2026-12-06).
 - **2.7** GitHub-Repository `KoMaLabs/FoundationAI` mit vollständiger Commit-Historie verknüpft, `AKTIV.lock` scharf geschaltet, Hintergrund-Fertigrechnen (`BackgroundCompletionService` via `beginBackgroundTask`) und stummes, selbst-aufräumendes Fertig-Banner eingebaut (Konrad, 2026-12-06).
 - **2.6** Horizontal scrollbare Markdown-Tabellen im Chat (`MarkdownBlock.table` + `MarkdownTableCard`), deutsches Datumsformat statt `YYYY-MM-DD` (`GermanDateFormatter` in `WebSearchService` & Prompt) und schneller Mikrofon-Start auf eigener Audio-Queue (`VoiceService` `ActiveAudioBridge`) (Konrad, 2026-12-06).

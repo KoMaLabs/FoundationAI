@@ -4,6 +4,7 @@ import SwiftUI
 struct FoundationAIApp: App {
     @AppStorage("app.appearance") private var appearanceRaw: String = AppAppearance.system.rawValue
     @AppStorage("app.accentNuance") private var accentNuanceRaw: String = AccentNuance.graphite.rawValue
+    @AppStorage("app.customAccentHex") private var customAccentHex: String = "#3A66D6"
     @State private var store = ChatStore()
 
     private var appearance: AppAppearance {
@@ -16,8 +17,13 @@ struct FoundationAIApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ThemedRootContainer(store: store, appearance: appearance, nuance: nuance)
-                .preferredColorScheme(appearance.colorScheme)
+            ThemedRootContainer(
+                store: store,
+                appearance: appearance,
+                nuance: nuance,
+                customAccentHex: customAccentHex
+            )
+            .preferredColorScheme(appearance.colorScheme)
         }
     }
 }
@@ -27,6 +33,7 @@ private struct ThemedRootContainer: View {
     @Bindable var store: ChatStore
     let appearance: AppAppearance
     let nuance: AccentNuance
+    let customAccentHex: String
 
     private var effectiveScheme: ColorScheme {
         switch appearance {
@@ -38,6 +45,6 @@ private struct ThemedRootContainer: View {
 
     var body: some View {
         RootView(store: store)
-            .environment(\.theme, AppTheme.make(scheme: effectiveScheme, nuance: nuance))
+            .environment(\.theme, AppTheme.make(scheme: effectiveScheme, nuance: nuance, customHex: customAccentHex))
     }
 }

@@ -8,454 +8,60 @@ struct SettingsView: View {
     @Environment(\.supportsImagePlayground) private var supportsImagePlayground
     @AppStorage("app.appearance") private var appearanceRaw: String = AppAppearance.system.rawValue
     @AppStorage("app.accentNuance") private var accentNuanceRaw: String = AccentNuance.graphite.rawValue
+    @AppStorage("app.customAccentHex") private var customAccentHex: String = "#3A66D6"
     @Bindable var store: ChatStore
 
     @State private var showDeleteAllAlert = false
     @State private var showDefaultStylePicker = false
+    @State private var showSystemDetails = false
     @State private var customInstructionDraft = ""
     @State private var installedVoices: [InstalledGermanVoice] = []
     @State private var isPreloadingPython = false
     @State private var pythonStatusAlert: String?
 
-    private var appearanceBinding: Binding<AppAppearance> {
-        Binding(
-            get: { AppAppearance(rawValue: appearanceRaw) ?? .system },
-            set: { appearanceRaw = $0.rawValue }
-        )
+    private var selectedAppearance: AppAppearance {
+        AppAppearance(rawValue: appearanceRaw) ?? .system
     }
 
     private var selectedNuance: AccentNuance {
         AccentNuance(rawValue: accentNuanceRaw) ?? .graphite
     }
 
+    private var customColorBinding: Binding<Color> {
+        Binding(
+            get: { Color(hexString: customAccentHex) },
+            set: { newColor in
+                customAccentHex = Color.hexString(from: newColor)
+                accentNuanceRaw = AccentNuance.custom.rawValue
+            }
+        )
+    }
+
+    private var appVersionLabel: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.9"
+        return "Version \(version)"
+    }
+
     var body: some View {
         ZStack {
-            AppGround()
+            theme.settingsGround
+                .ignoresSafeArea()
 
-            List {
-                // 1. Live Modell-Diagnose
-                Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            StatusPill(
-                                title: store.diagnostics.status.pillTitle,
-                                symbol: store.diagnostics.status.pillSymbol,
-                                tone: store.diagnostics.status.pillTone
-                            )
-                            Spacer()
-                            Button("Aktualisieren") {
-                                store.refreshDiagnostics()
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.accent)
-                            .buttonStyle(.plain)
-                        }
-
-                        Text(store.diagnostics.headline)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(theme.text)
-
-                        Text(store.diagnostics.detail)
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
-
-                        Divider()
-
-                        DiagnosticRow(label: "Modell", value: store.diagnostics.modelVariantName)
-                        DiagnosticRow(
-                            label: "Deutsch",
-                            value: store.diagnostics.supportsGerman ? "Unterstützt" : "Eingeschränkt"
-                        )
-                        DiagnosticRow(
-                            label: "Bild-Analyse",
-                            value: store.diagnostics.supportsNativeVision ? "Nativ (iOS 27) + OCR" : "Texterkennung (OCR)"
-                        )
-                        DiagnosticRow(
-                            label: "Offline-Bilder (Image Playground)",
-                            value: supportsImagePlayground ? "Bereit" : "Nur auf kompatiblem Gerät"
-                        )
-                        DiagnosticRow(
-                            label: "Offline-Einsprechen",
-                            value: store.voice.supportsOfflineDictation ? "Bereit (Deutsch)" : "System-Diktat"
-                        )
-                        DiagnosticRow(
-                            label: "Vorlese-Stimme",
-                            value: store.voice.voiceDisplayName(for: store.preferences.selectedVoiceIdentifier)
-                        )
-                        DiagnosticRow(
-                            label: "Kontextfenster",
-                            value: store.diagnostics.contextTokenLimit > 0
-                                ? "~\(store.diagnostics.contextTokenLimit) Tokens"
-                                : "–"
-                        )
-                        DiagnosticRow(
-                            label: "Netzwerk",
-                            value: store.network.isOnline ? "Online (Websuche: \(store.preferences.webSearchMode.shortLabel))" : "Offline (100 % lokal)"
-                        )
-
-                        if !store.diagnostics.status.canChat && !store.diagnostics.isSimulator {
-                            Button {
-                                if let url = URL(string: UIApplication.openSettingsURLString) {
-                                    openURL(url)
-                                }
-                            } label: {
-                                Text("iOS-Einstellungen öffnen")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .foregroundStyle(.white)
-                                    .background(theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.top, 4)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-                } header: {
-                    Text("Apple On-Device-Modell")
-                        .foregroundStyle(theme.secondaryText)
+            ScrollView {
+                VStack(spacing: 22) {
+                    appOverviewCard
+                    appearanceAndColorSection
+                    conversationSection
+                    voiceSection
+                    toolsAndBackgroundSection
+                    privacyAndResetSection
                 }
-
-                // 2. Sprache & Gesprächs-Verhalten
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Internetsuche (Globus)", selection: Binding(
-                            get: { store.preferences.webSearchMode },
-                            set: { newValue in
-                                store.updatePreferences { $0.webSearchMode = newValue }
-                            }
-                        )) {
-                            ForEach(WebSearchMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Text(store.preferences.webSearchMode.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-
-                    Toggle("Antworten automatisch vorlesen", isOn: Binding(
-                        get: { store.preferences.autoSpeakVoiceReplies },
-                        set: { newValue in
-                            store.updatePreferences { $0.autoSpeakVoiceReplies = newValue }
-                            if !newValue { store.voice.stopSpeaking() }
-                        }
-                    ))
-                    .tint(theme.accent)
-                    .listRowBackground(theme.card)
-
-                    // Deutsche Stimmen-Auswahl (inkl. Anna Premium & installierte Siri-Stimmen)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Picker("Vorlese-Stimme", selection: Binding(
-                            get: { store.preferences.selectedVoiceIdentifier ?? "" },
-                            set: { newValue in
-                                store.updatePreferences {
-                                    $0.selectedVoiceIdentifier = newValue.isEmpty ? nil : newValue
-                                }
-                            }
-                        )) {
-                            Text("Automatisch (beste Stimme)").tag("")
-                            ForEach(installedVoices) { voice in
-                                Text(voice.displayTitle).tag(voice.id)
-                            }
-                        }
-
-                        HStack(spacing: 10) {
-                            Button {
-                                if store.voice.isSpeaking {
-                                    store.voice.stopSpeaking()
-                                } else {
-                                    store.voice.previewVoice(identifier: store.preferences.selectedVoiceIdentifier)
-                                }
-                            } label: {
-                                Label(
-                                    store.voice.isSpeaking ? "Stoppen" : "Stimme anhören",
-                                    systemImage: store.voice.isSpeaking ? "stop.fill" : "play.fill"
-                                )
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.accent)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(theme.accentSoft, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-
-                            Button {
-                                openVoiceDownloadSettings()
-                            } label: {
-                                Label("Weitere Stimmen laden", systemImage: "arrow.up.forward.app")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(theme.secondaryText)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(theme.secondarySurface, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        Text("In den iOS-Einstellungen unter Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch (z. B. Anna Premium oder Siri). Nach dem Download einfach hier oben auswählen.")
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-
-                    Button {
-                        showDefaultStylePicker = true
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Standard-Antwortstil")
-                                    .font(.body)
-                                    .foregroundStyle(theme.text)
-                                Text(AssistantPreset.byID(store.preferences.defaultPresetID).subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(theme.secondaryText)
-                            }
-                            Spacer()
-                            Text(AssistantPreset.byID(store.preferences.defaultPresetID).name)
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(theme.secondaryText)
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.secondaryText.opacity(0.6))
-                        }
-                    }
-                    .listRowBackground(theme.card)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Antwort-Stil", selection: Binding(
-                            get: { store.preferences.creativity },
-                            set: { newValue in
-                                store.updatePreferences { $0.creativity = newValue }
-                            }
-                        )) {
-                            ForEach(CreativityMode.allCases) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Text(store.preferences.creativity.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Globale Zusatz-Anweisung (optional)")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(theme.text)
-                        TextField(
-                            "z. B. „Duz mich immer und fasse dich kurz.“",
-                            text: $customInstructionDraft,
-                            axis: .vertical
-                        )
-                        .lineLimit(2...4)
-                        .font(.subheadline)
-                        .foregroundStyle(theme.text)
-                        .onChange(of: customInstructionDraft) { _, newValue in
-                            store.updatePreferences { $0.customInstructions = newValue }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-                } header: {
-                    Text("Sprache & Verhalten")
-                        .foregroundStyle(theme.secondaryText)
-                } footer: {
-                    Text("Wenn ein Chat zu einem Projekt gehört, werden die Projekt-Anweisungen immer zuerst gelesen.")
-                        .foregroundStyle(theme.secondaryText)
-                }
-
-                // 3. Python-Engine (Offline-Cache)
-                Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        DiagnosticRow(
-                            label: "Status",
-                            value: PythonRunnerService.shared.isOfflineReady ? "Offline bereit" : "Wird beim ersten Ausführen geladen"
-                        )
-                        DiagnosticRow(
-                            label: "Lokaler Speicher",
-                            value: PythonRunnerService.shared.cachedSizeLabel
-                        )
-
-                        HStack(spacing: 10) {
-                            Button {
-                                preloadPythonOffline()
-                            } label: {
-                                HStack(spacing: 6) {
-                                    if isPreloadingPython {
-                                        ProgressView().controlSize(.mini)
-                                    } else {
-                                        Image(systemName: "arrow.down.circle.fill")
-                                    }
-                                    Text(isPreloadingPython ? "Lädt Python & matplotlib…" : "Für Offline vorladen")
-                                        .font(.caption.weight(.semibold))
-                                }
-                                .foregroundStyle(theme.accentButtonForeground)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(theme.accent, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(isPreloadingPython)
-
-                            if PythonRunnerService.shared.cachedBytes > 0 {
-                                Button("Cache leeren") {
-                                    PythonRunnerService.shared.clearCache()
-                                }
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(theme.danger)
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        Text("Führt echtes Python 3 (inkl. NumPy & Matplotlib für Diagramme) direkt auf dem iPhone aus. Einmal im WLAN geladen, läuft es auch im Flugmodus.")
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-                } header: {
-                    Text("Python-Engine")
-                        .foregroundStyle(theme.secondaryText)
-                }
-
-                // 4. Darstellung & Akzent-Nuance
-                Section {
-                    Picker("Darstellung", selection: appearanceBinding) {
-                        ForEach(AppAppearance.allCases) { option in
-                            Text(option.title).tag(option)
-                        }
-                    }
-                    .listRowBackground(theme.card)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Akzent-Nuance")
-                                .font(.body)
-                                .foregroundStyle(theme.text)
-                            Spacer()
-                            Text(selectedNuance.title)
-                                .font(.subheadline)
-                                .foregroundStyle(theme.secondaryText)
-                        }
-
-                        HStack(spacing: 14) {
-                            ForEach(AccentNuance.allCases) { nuance in
-                                let isSelected = (nuance == selectedNuance)
-                                Button {
-                                    accentNuanceRaw = nuance.rawValue
-                                    AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                                } label: {
-                                    ZStack {
-                                        Circle()
-                                            .fill(nuance.previewSwatch)
-                                            .frame(width: 34, height: 34)
-                                            .overlay(
-                                                Circle()
-                                                    .strokeBorder(theme.border, lineWidth: 1)
-                                            )
-                                        if isSelected {
-                                            Image(systemName: "checkmark")
-                                                .font(.caption.weight(.bold))
-                                                .foregroundStyle(.white)
-                                        }
-                                    }
-                                    .overlay(
-                                        Circle()
-                                            .strokeBorder(theme.text, lineWidth: isSelected ? 2 : 0)
-                                            .padding(-4)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(nuance.title)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 6)
-                    .listRowBackground(theme.card)
-
-                    Toggle("Haptisches Feedback", isOn: Binding(
-                        get: { store.preferences.hapticsEnabled },
-                        set: { newValue in
-                            store.updatePreferences { $0.hapticsEnabled = newValue }
-                        }
-                    ))
-                    .tint(theme.accent)
-                    .listRowBackground(theme.card)
-
-                    Toggle("Hinweis bei Fertigstellung im Hintergrund", isOn: Binding(
-                        get: { store.preferences.notifyOnBackgroundCompletion },
-                        set: { newValue in
-                            store.updatePreferences { $0.notifyOnBackgroundCompletion = newValue }
-                            if newValue {
-                                Task {
-                                    _ = await BackgroundCompletionService.shared.requestNotificationPermissionIfNeeded()
-                                }
-                            } else {
-                                BackgroundCompletionService.shared.clearDeliveredNotifications()
-                            }
-                        }
-                    ))
-                    .tint(theme.accent)
-                    .listRowBackground(theme.card)
-                } header: {
-                    Text("Darstellung")
-                        .foregroundStyle(theme.secondaryText)
-                } footer: {
-                    Text("Im Dunkelmodus bleibt der Hintergrund immer reines Schwarz. Verlässt du die App während einer Antwort, rechnet sie bis ca. 30 Sekunden im Hintergrund fertig und blendet auf Wunsch ein kurzes, stummes Banner ein, das sich danach selbst wieder löscht.")
-                        .foregroundStyle(theme.secondaryText)
-                }
-
-                // 4. Ehrliche Hinweise zu Apples On-Device-Modell
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        InfoBullet(
-                            symbol: "checkmark.circle.fill",
-                            color: theme.ok,
-                            text: "100 % lokal: Spracheingabe, Vorlesen, PDF-Auswertung, Bild-Analyse, Bild-Erstellung (Image Playground) und Chat-Suche funktionieren direkt auf deinem Gerät."
-                        )
-                        InfoBullet(
-                            symbol: "info.circle.fill",
-                            color: theme.warning,
-                            text: "Begrenztes Wissen: Als kompaktes On-Device-Modell kennt es keine aktuellen Nachrichten und hat weniger Spezialwissen als große Cloud-Modelle."
-                        )
-                        InfoBullet(
-                            symbol: "memorychip",
-                            color: theme.accent,
-                            text: "Kurze Dokumente & Chats sind am besten: Sehr lange PDFs oder Chats werden automatisch passend fürs lokale Kontextfenster gekürzt."
-                        )
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(theme.card)
-                } header: {
-                    Text("Gut zu wissen")
-                        .foregroundStyle(theme.secondaryText)
-                }
-
-                // 5. Daten
-                Section {
-                    Button(role: .destructive) {
-                        showDeleteAllAlert = true
-                    } label: {
-                        Label("Alle gespeicherten Chats löschen", systemImage: "trash")
-                    }
-                    .listRowBackground(theme.card)
-                } footer: {
-                    Text("FoundationAI · komaLabs · Alle Chats, Projekte und Anhänge bleiben ausschließlich auf diesem Gerät.")
-                        .foregroundStyle(theme.secondaryText)
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 36)
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
         }
         .navigationTitle("Einstellungen")
         .navigationBarTitleDisplayMode(.inline)
@@ -491,8 +97,648 @@ struct SettingsView: View {
             Text("Alle lokal gespeicherten Unterhaltungen werden dauerhaft entfernt. Deine Projekte bleiben erhalten.")
         }
     }
+
+    // MARK: - 1. Kompakter App- & Modell-Kopf
+
+    private var appOverviewCard: some View {
+        SettingsCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    FoundationBrandGlyph()
+                        .frame(width: 48, height: 48)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("FoundationAI")
+                            .font(.headline)
+                            .foregroundStyle(theme.text)
+                        Text(store.diagnostics.headline)
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                            .lineLimit(2)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(statusDotColor)
+                            .frame(width: 8, height: 8)
+                        Text(statusShortText)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.text)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(theme.secondarySurface, in: Capsule())
+                }
+
+                if !store.diagnostics.status.canChat && !store.diagnostics.isSimulator {
+                    Text(store.diagnostics.detail)
+                        .font(.caption)
+                        .foregroundStyle(theme.secondaryText)
+
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    } label: {
+                        Text("iOS-Einstellungen öffnen")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .foregroundStyle(theme.accentButtonForeground)
+                            .background(theme.accent, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Divider()
+                    .overlay(theme.border.opacity(0.6))
+
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                        showSystemDetails.toggle()
+                    }
+                } label: {
+                    HStack {
+                        Text("System- & Modell-Details")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(theme.secondaryText)
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.secondaryText)
+                            .rotationEffect(.degrees(showSystemDetails ? 180 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showSystemDetails {
+                    VStack(spacing: 8) {
+                        DiagnosticRow(label: "Modell", value: store.diagnostics.modelVariantName)
+                        DiagnosticRow(
+                            label: "Deutsch",
+                            value: store.diagnostics.supportsGerman ? "Unterstützt" : "Eingeschränkt"
+                        )
+                        DiagnosticRow(
+                            label: "Bild-Analyse",
+                            value: store.diagnostics.supportsNativeVision ? "Nativ (iOS 27) + OCR" : "Texterkennung (OCR)"
+                        )
+                        DiagnosticRow(
+                            label: "Offline-Bilder",
+                            value: supportsImagePlayground ? "Image Playground bereit" : "Nur auf kompatiblem Gerät"
+                        )
+                        DiagnosticRow(
+                            label: "Offline-Diktat",
+                            value: store.voice.supportsOfflineDictation ? "Bereit (Deutsch)" : "System-Diktat"
+                        )
+                        DiagnosticRow(
+                            label: "Kontextfenster",
+                            value: store.diagnostics.contextTokenLimit > 0
+                                ? "~\(store.diagnostics.contextTokenLimit) Tokens"
+                                : "–"
+                        )
+                        DiagnosticRow(
+                            label: "Netzwerk",
+                            value: store.network.isOnline
+                                ? "Online (\(store.preferences.webSearchMode.shortLabel))"
+                                : "Offline (100 % lokal)"
+                        )
+
+                        HStack {
+                            Spacer()
+                            Button("Status aktualisieren") {
+                                store.refreshDiagnostics()
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(theme.accent)
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.top, 2)
+                    }
+                    .padding(.top, 2)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+        }
+    }
+
+    private var statusDotColor: Color {
+        switch store.diagnostics.status.pillTone {
+        case .ok: theme.ok
+        case .warning: theme.warning
+        case .danger: theme.danger
+        case .accent: theme.accent
+        case .neutral: theme.secondaryText
+        }
+    }
+
+    private var statusShortText: String {
+        switch store.diagnostics.status {
+        case .ready: "Bereit"
+        case .notEnabled: "Aus"
+        case .downloading: "Lädt…"
+        case .unsupportedDevice: "Inkompatibel"
+        case .simulatorPreview: "Vorschau"
+        case .unknown: "Prüfen"
+        }
+    }
+
+    // MARK: - 2. Darstellung & freie Akzentfarbe
+
+    private var appearanceAndColorSection: some View {
+        SettingsSection(title: "Erscheinungsbild") {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 18) {
+                    // 3 klare Karten für Hell / Dunkel / Automatisch
+                    HStack(spacing: 10) {
+                        ForEach(AppAppearance.allCases) { option in
+                            let isSelected = (option == selectedAppearance)
+                            Button {
+                                appearanceRaw = option.rawValue
+                                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                            } label: {
+                                VStack(spacing: 7) {
+                                    Image(systemName: option.symbol)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(isSelected ? theme.accentButtonForeground : theme.text)
+                                    Text(option.title)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(isSelected ? theme.accentButtonForeground : theme.text)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(
+                                    isSelected ? theme.accent : theme.secondarySurface,
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    // Akzentfarbe + Live-Vorschau + völlig freie Farbwahl
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("Akzentfarbe")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(theme.text)
+                            Spacer()
+                            Text(selectedNuance == .custom ? customAccentHex : selectedNuance.title)
+                                .font(.caption.weight(.medium).monospacedDigit())
+                                .foregroundStyle(theme.secondaryText)
+                        }
+
+                        // Dezente Live-Vorschau der gewählten Farbe im Chat
+                        HStack {
+                            Spacer()
+                            Text("So sieht deine Farbe im Chat aus")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(theme.userBubbleText)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 8)
+                                .background(theme.userBubble, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        }
+                        .padding(10)
+                        .background(
+                            theme.isDark ? Color.black : Color(hex: 0xFFFFFF),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(theme.border.opacity(0.7), lineWidth: 0.6)
+                        )
+
+                        // 6 Schnell-Nuancen + freier Farbwähler direkt daneben
+                        HStack(spacing: 0) {
+                            ForEach(AccentNuance.presets) { nuance in
+                                let isSelected = (nuance == selectedNuance)
+                                Button {
+                                    accentNuanceRaw = nuance.rawValue
+                                    AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                                } label: {
+                                    ZStack {
+                                        Circle()
+                                            .fill(nuance.previewSwatch)
+                                            .frame(width: 32, height: 32)
+                                            .overlay(
+                                                Circle()
+                                                    .strokeBorder(theme.border.opacity(0.6), lineWidth: 0.8)
+                                            )
+                                        if isSelected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .padding(3)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(theme.text, lineWidth: isSelected ? 2 : 0)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(nuance.title)
+                                .frame(maxWidth: .infinity)
+                            }
+
+                            // Freier Apple-ColorPicker als gleichwertiger Farbkreis
+                            ZStack {
+                                Circle()
+                                    .fill(
+                                        AngularGradient(
+                                            colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
+                                            center: .center
+                                        )
+                                    )
+                                    .frame(width: 32, height: 32)
+                                    .overlay(
+                                        Circle()
+                                            .fill(selectedNuance == .custom ? Color(hexString: customAccentHex) : theme.card)
+                                            .frame(width: 14, height: 14)
+                                    )
+                                    .padding(3)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(theme.text, lineWidth: selectedNuance == .custom ? 2 : 0)
+                                    )
+
+                                ColorPicker("", selection: customColorBinding, supportsOpacity: false)
+                                    .labelsHidden()
+                                    .scaleEffect(1.15)
+                                    .opacity(0.02)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel("Eigene Farbe frei wählen")
+                        }
+
+                        // Zweiter, klar beschrifteter Zugang zum freien Farbwähler
+                        ColorPicker(selection: customColorBinding, supportsOpacity: false) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "eyedropper.halffull")
+                                    .font(.subheadline)
+                                    .foregroundStyle(theme.accent)
+                                Text("Beliebige Farbe frei wählen")
+                                    .font(.subheadline)
+                                    .foregroundStyle(theme.text)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 3. Antworten & Verhalten
+
+    private var conversationSection: some View {
+        SettingsSection(title: "Antworten & Suche") {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Globus / Websuche
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Internetsuche (Globus)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.text)
+
+                        Picker("Internetsuche", selection: Binding(
+                            get: { store.preferences.webSearchMode },
+                            set: { newValue in
+                                store.updatePreferences { $0.webSearchMode = newValue }
+                            }
+                        )) {
+                            ForEach(WebSearchMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(store.preferences.webSearchMode.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    // Standard-Antwortstil
+                    Button {
+                        showDefaultStylePicker = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Standard-Antwortstil")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(theme.text)
+                                Text(AssistantPreset.byID(store.preferences.defaultPresetID).subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(theme.secondaryText)
+                            }
+                            Spacer()
+                            Text(AssistantPreset.byID(store.preferences.defaultPresetID).name)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(theme.secondaryText)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.secondaryText.opacity(0.6))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    // Kreativität
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Kreativität")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.text)
+
+                        Picker("Kreativität", selection: Binding(
+                            get: { store.preferences.creativity },
+                            set: { newValue in
+                                store.updatePreferences { $0.creativity = newValue }
+                            }
+                        )) {
+                            ForEach(CreativityMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(store.preferences.creativity.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    // Globale Zusatz-Anweisung
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Globale Zusatz-Anweisung")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.text)
+
+                        TextField(
+                            "z. B. „Duz mich immer und fasse dich kurz.“",
+                            text: $customInstructionDraft,
+                            axis: .vertical
+                        )
+                        .lineLimit(2...4)
+                        .font(.subheadline)
+                        .foregroundStyle(theme.text)
+                        .padding(12)
+                        .background(theme.secondarySurface.opacity(0.75), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .onChange(of: customInstructionDraft) { _, newValue in
+                            store.updatePreferences { $0.customInstructions = newValue }
+                        }
+
+                        Text("In Projekten werden übergeordnete Projekt-Anweisungen immer zuerst gelesen.")
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 4. Sprache & Vorlesen
+
+    private var voiceSection: some View {
+        SettingsSection(title: "Sprache & Vorlesen") {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    Toggle(isOn: Binding(
+                        get: { store.preferences.autoSpeakVoiceReplies },
+                        set: { newValue in
+                            store.updatePreferences { $0.autoSpeakVoiceReplies = newValue }
+                            if !newValue { store.voice.stopSpeaking() }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Antworten automatisch vorlesen")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(theme.text)
+                            Text("Liest neue KI-Antworten direkt nach dem Einsprechen vor")
+                                .font(.caption)
+                                .foregroundStyle(theme.secondaryText)
+                        }
+                    }
+                    .tint(theme.accent)
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Vorlese-Stimme")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(theme.text)
+                            Spacer()
+                            Picker("Vorlese-Stimme", selection: Binding(
+                                get: { store.preferences.selectedVoiceIdentifier ?? "" },
+                                set: { newValue in
+                                    store.updatePreferences {
+                                        $0.selectedVoiceIdentifier = newValue.isEmpty ? nil : newValue
+                                    }
+                                }
+                            )) {
+                                Text("Automatisch").tag("")
+                                ForEach(installedVoices) { voice in
+                                    Text(voice.displayTitle).tag(voice.id)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(theme.accent)
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                if store.voice.isSpeaking {
+                                    store.voice.stopSpeaking()
+                                } else {
+                                    store.voice.previewVoice(identifier: store.preferences.selectedVoiceIdentifier)
+                                }
+                            } label: {
+                                Label(
+                                    store.voice.isSpeaking ? "Stoppen" : "Anhören",
+                                    systemImage: store.voice.isSpeaking ? "stop.fill" : "play.fill"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.accent)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 8)
+                                .background(theme.accentSoft, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                openVoiceDownloadSettings()
+                            } label: {
+                                Label("Weitere Stimmen", systemImage: "arrow.up.forward.app")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(theme.secondaryText)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 8)
+                                    .background(theme.secondarySurface, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Text("Weitere Stimmen (z. B. Anna Premium oder Siri) findest du in den iOS-Einstellungen unter Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch.")
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. Werkzeuge & Hintergrund
+
+    private var toolsAndBackgroundSection: some View {
+        SettingsSection(title: "Werkzeuge & Verhalten") {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Python Offline-Engine
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Python-Engine (Offline)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(theme.text)
+                                Text(PythonRunnerService.shared.isOfflineReady
+                                     ? "Offline bereit · \(PythonRunnerService.shared.cachedSizeLabel)"
+                                     : "Python 3, NumPy & Matplotlib bei Bedarf lokal laden")
+                                    .font(.caption)
+                                    .foregroundStyle(theme.secondaryText)
+                            }
+                            Spacer()
+                        }
+
+                        HStack(spacing: 10) {
+                            Button {
+                                preloadPythonOffline()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isPreloadingPython {
+                                        ProgressView().controlSize(.mini)
+                                    } else {
+                                        Image(systemName: "arrow.down.circle.fill")
+                                    }
+                                    Text(isPreloadingPython ? "Lädt…" : "Für Offline vorladen")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundStyle(theme.accentButtonForeground)
+                                .padding(.horizontal, 13)
+                                .padding(.vertical, 8)
+                                .background(theme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isPreloadingPython)
+
+                            if PythonRunnerService.shared.cachedBytes > 0 {
+                                Button("Cache leeren") {
+                                    PythonRunnerService.shared.clearCache()
+                                }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(theme.danger)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    Toggle(isOn: Binding(
+                        get: { store.preferences.notifyOnBackgroundCompletion },
+                        set: { newValue in
+                            store.updatePreferences { $0.notifyOnBackgroundCompletion = newValue }
+                            if newValue {
+                                Task {
+                                    _ = await BackgroundCompletionService.shared.requestNotificationPermissionIfNeeded()
+                                }
+                            } else {
+                                BackgroundCompletionService.shared.clearDeliveredNotifications()
+                            }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Hinweis bei Fertigstellung")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(theme.text)
+                            Text("Rechnet beim App-Wechsel weiter und zeigt ein stummes, selbst-aufräumendes Banner")
+                                .font(.caption)
+                                .foregroundStyle(theme.secondaryText)
+                        }
+                    }
+                    .tint(theme.accent)
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
+                    Toggle(isOn: Binding(
+                        get: { store.preferences.hapticsEnabled },
+                        set: { newValue in
+                            store.updatePreferences { $0.hapticsEnabled = newValue }
+                        }
+                    )) {
+                        Text("Haptisches Feedback")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(theme.text)
+                    }
+                    .tint(theme.accent)
+                }
+            }
+        }
+    }
+
+    // MARK: - 6. Datenschutz & Daten
+
+    private var privacyAndResetSection: some View {
+        VStack(spacing: 14) {
+            SettingsCard {
+                Button(role: .destructive) {
+                    showDeleteAllAlert = true
+                } label: {
+                    HStack {
+                        Image(systemName: "trash")
+                            .font(.subheadline.weight(.medium))
+                        Text("Alle gespeicherten Chats löschen")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                    }
+                    .foregroundStyle(theme.danger)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(spacing: 4) {
+                Text("FoundationAI · \(appVersionLabel) · komaLabs")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.secondaryText)
+                Text("Alle Chats, Projekte und Anhänge bleiben ausschließlich lokal auf diesem Gerät.")
+                    .font(.caption2)
+                    .foregroundStyle(theme.secondaryText.opacity(0.75))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    // MARK: - Aktionen
+
     private func openVoiceDownloadSettings() {
-        // Öffnet die iOS-Einstellungen (Bedienungshilfen → Gesprochene Inhalte → Stimmen → Deutsch).
         if let url = URL(string: UIApplication.openSettingsURLString) {
             openURL(url)
         }
@@ -517,6 +763,80 @@ struct SettingsView: View {
     }
 }
 
+// MARK: - Ruhige Einstellungs-Bausteine & minimalistisches Markensymbol
+
+private struct SettingsSection<Content: View>: View {
+    @Environment(\.theme) private var theme
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.secondaryText)
+                .textCase(.uppercase)
+                .tracking(0.6)
+                .padding(.horizontal, 6)
+
+            content()
+        }
+    }
+}
+
+private struct SettingsCard<Content: View>: View {
+    @Environment(\.theme) private var theme
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(theme.border.opacity(theme.isDark ? 0.55 : 0.75), lineWidth: 0.6)
+            )
+    }
+}
+
+/// Minimalistisches geometrisches Markensymbol passend zum App-Icon (3 präzise Schichten / abstraktes „F“).
+private struct FoundationBrandGlyph: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0x222227), Color(hex: 0x0B0B0D)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: w * 0.24, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8)
+                    )
+
+                VStack(alignment: .leading, spacing: h * 0.085) {
+                    Capsule()
+                        .fill(Color(hex: 0xF5F5F7))
+                        .frame(width: w * 0.48, height: h * 0.115)
+                    Capsule()
+                        .fill(Color(hex: 0xF5F5F7).opacity(0.84))
+                        .frame(width: w * 0.33, height: h * 0.115)
+                    Circle()
+                        .fill(Color(hex: 0xF5F5F7).opacity(0.68))
+                        .frame(width: h * 0.12, height: h * 0.12)
+                }
+                .frame(width: w * 0.48, alignment: .leading)
+            }
+        }
+    }
+}
+
 private struct DiagnosticRow: View {
     @Environment(\.theme) private var theme
     let label: String
@@ -532,26 +852,6 @@ private struct DiagnosticRow: View {
                 .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(theme.text)
                 .multilineTextAlignment(.trailing)
-        }
-    }
-}
-
-private struct InfoBullet: View {
-    @Environment(\.theme) private var theme
-    let symbol: String
-    let color: Color
-    let text: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: symbol)
-                .font(.caption)
-                .foregroundStyle(color)
-                .padding(.top, 2)
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(theme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

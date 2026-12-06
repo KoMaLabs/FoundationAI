@@ -1,13 +1,13 @@
-# Design „Pure Black & Liquid Glass“ (Version 2.5, 2026-12-06)
+# Design „Pure Black & Liquid Glass“ (Version 2.9, 2026-12-06)
 
-Ziel: Ruhig, luftig, echt Apple-nativ – im Dunkelmodus **reines OLED-Schwarz (`#000000`)** ohne Blaustich, frei wählbare Akzent-Nuance und eine einheitliche schwebende Liquid-Glass-Seitenleiste für zugeklapptes & aufgeklapptes iPhone Duo.
+Ziel: Ruhig, luftig, echt Apple-nativ – im Dunkelmodus **reines OLED-Schwarz (`#000000`)** ohne Blaustich, im Hellmodus **klares reines Weiß (`#FFFFFF`)** für den Chat mit einer harmonisch parallel liegenden, dezent abgesetzten Liquid-Glass-Seitenleiste, frei wählbare Akzentfarbe und zeitlos minimalistisches App-Icon.
 
 ## Leitlinien (nach Konrads Feedback)
-- **Reines Schwarz im Dunkelmodus:** Hintergrund immer `#000000`, Karten & schwebende Seitenleiste leicht abgesetzt in neutralem Anthrazit (`#121214` / `#141416`) – unabhängig von der gewählten Nuance.
-- **Frei wählbare Akzent-Nuance (`AccentNuance` in `Theme.swift`):** Standard ist zeitloses neutrales **Graphit** (ohne Blau); in den Einstellungen wählbar: *Graphit*, *Salbei*, *Bernstein*, *Koralle*, *Ozean*, *Lavendel*.
-- **Schwebende Liquid-Glass-Seitenleiste (`RootView` + `SidebarView`):**
-  - Auf **zugeklapptem & aufgeklapptem iPhone Duo**, iPhone, iPad & MacBook als schwebendes abgerundetes Liquid-Glass-Panel (`32 pt` Radius) eine Ebene vor dem Hintergrund – oben, links und unten bündig (ohne großen Leerraum unten).
-  - Immer gemountet → butterweiche Slide-Animation von links beim Öffnen/Schließen.
-  - Auch im aufgeklappten Zustand komplett einklappbar (`sidebar.left`), sodass der Chat auf 100 % Breite maximiert wird.
-- **Klare Stil-Auswahl (`StylePickerView`):** Jeder der 5 Antwort-Stile zeigt verständlich, was er macht, plus ein konkretes Beispiel.
-- **Ruhige Herkunfts-Unterschrift:** Dezentes `Lokal` bzw. `Lokal · Web` rechts in der Aktionszeile jeder Antwort – keine Status-Bubbles.
+- **Reines Schwarz im Dunkelmodus:** Hintergrund immer `#000000`, Karten & schwebende Seitenleiste leicht abgesetzt in neutralem Anthrazit (`#121214` / `#141416`) – unabhängig von der gewählten Akzentfarbe.
+- **Ausgewogener Hellmodus ohne „Chat im Hintergrund“-Effekt:** Im hellen Modus ist der Haupt-Chat strahlendes reines Weiß (`#FFFFFF`), während die Seitenleiste im sanften Apple-Nebelgrau (`#F4F4F6`) mit feiner Haarlinie und ohne schweren Schlagschatten daneben steht – so wirken beide Bereiche im aufgeklappten Zustand sauber parallel auf gleicher Ebene.
+- **Konzentrische Display-Rundung (`ConcentricRectangle`):** Die schwebende Liquid-Glass-Seitenleiste (`RootView` + `SidebarView`) nutzt Apples natives `ConcentricRectangle(corners: .concentric(minimum: .fixed(18)), isUniform: true)`, sodass der Eckenradius sich auf iPhone, iPhone Duo (zugeklappt **und** aufgeklappt), iPad und MacBook automatisch konzentrisch an die echte Display-Ecke anpasst.
+- **Optisch zentrierte Liquid-Glass-Kopfbuttons:** `square.and.pencil` („Neuer Chat“) und `sidebar.left` in der Seitenleiste sind optisch präzise in ihren 40-pt-Kreisen ausgerichtet.
+- **Frei wählbare Akzentfarbe (`AccentNuance` + `ColorPicker` in `Theme.swift` & `SettingsView.swift`):** 6 kuratierte Schnell-Nuancen (*Graphit* als neutraler Standard, *Salbei*, *Bernstein*, *Koralle*, *Ozean*, *Lavendel*) **plus** völlig freie Wahl jeder beliebigen Farbe über Apples Farbwähler inkl. automatischer Kontrast-Ableitung für Hell & Dunkel und Live-Vorschau.
+- **Ruhige, eigenständige Einstellungen (`SettingsView`):** Luftige abgerundete Karten statt generischer Standard-Listen, kompakter App-Kopf mit aufklappbaren Systemdetails und klar gegliederten Abschnitten.
+- **Minimalistisches App-Icon (`AppIcon.png` & `FoundationBrandGlyph`):** Drei ruhige, architektonisch ausbalancierte Grundformen (abstraktes „F“ / Fundament) in mattem Elfenbein auf tiefem neutralem Graphit – komplett ohne generische KI-Sparkles oder Neon-Verläufe.
+- **Klare Stil-Auswahl (`StylePickerView`) & ruhige Herkunfts-Unterschrift:** Jeder der 5 Antwort-Stile zeigt verständlich, was er macht, plus Beispiel; unter Antworten nur dezentes `Lokal` bzw. `Lokal · Web`.

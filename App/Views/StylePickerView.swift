@@ -13,7 +13,8 @@ struct StylePickerView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AppGround()
+                theme.settingsGround
+                    .ignoresSafeArea()
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {

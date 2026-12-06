@@ -24,7 +24,8 @@ struct ProjectEditorView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                AppGround()
+                theme.settingsGround
+                    .ignoresSafeArea()
 
                 List {
                     Section {
