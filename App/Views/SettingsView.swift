@@ -1,6 +1,5 @@
 import ImagePlayground
 import SwiftUI
-import UIKit
 
 struct SettingsView: View {
     @Environment(\.theme) private var theme
@@ -64,7 +63,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Einstellungen")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavTitleIfSupported()
         .onAppear {
             customInstructionDraft = store.preferences.customInstructions
             installedVoices = store.voice.availableGermanVoices()
@@ -138,11 +137,11 @@ struct SettingsView: View {
                         .foregroundStyle(theme.secondaryText)
 
                     Button {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                        if let url = PlatformSystemSettings.appSettingsURL {
                             openURL(url)
                         }
                     } label: {
-                        Text("iOS-Einstellungen öffnen")
+                        Text("System-Einstellungen öffnen")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
@@ -183,7 +182,11 @@ struct SettingsView: View {
                         )
                         DiagnosticRow(
                             label: "Bild-Analyse",
-                            value: store.diagnostics.supportsNativeVision ? "Nativ (iOS 27) + OCR" : "Texterkennung (OCR)"
+                            value: store.diagnostics.supportsNativeVision ? "Nativ (iOS/macOS 27) + OCR" : "Texterkennung (OCR)"
+                        )
+                        DiagnosticRow(
+                            label: "Nachdenkmodus",
+                            value: store.diagnostics.supportsNativeReasoning ? "Nativ (iOS/macOS 27)" : "Strukturiert (Prompt-Modus)"
                         )
                         DiagnosticRow(
                             label: "Offline-Bilder",
@@ -479,6 +482,41 @@ struct SettingsView: View {
                     Divider()
                         .overlay(theme.border.opacity(0.6))
 
+                    // Nachdenkmodus (Reasoning Mode)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Nachdenkmodus")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(theme.text)
+                            Spacer()
+                            Text(store.diagnostics.supportsNativeReasoning ? "Nativ" : "Strukturiert")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(theme.secondaryText)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(theme.secondarySurface, in: Capsule())
+                        }
+
+                        Picker("Nachdenkmodus", selection: Binding(
+                            get: { store.preferences.reasoningLevel },
+                            set: { newValue in
+                                store.updatePreferences { $0.reasoningLevel = newValue }
+                            }
+                        )) {
+                            ForEach(ReasoningLevelPreference.allCases) { level in
+                                Text(level.title).tag(level)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(store.preferences.reasoningLevel.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+
+                    Divider()
+                        .overlay(theme.border.opacity(0.6))
+
                     // Globale Zusatz-Anweisung
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Globale Zusatz-Anweisung")
@@ -755,7 +793,7 @@ struct SettingsView: View {
     // MARK: - Aktionen
 
     private func openVoiceDownloadSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) {
+        if let url = PlatformSystemSettings.voiceSettingsURL {
             openURL(url)
         }
     }

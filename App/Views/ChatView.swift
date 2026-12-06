@@ -1,8 +1,10 @@
 import ImagePlayground
 import PhotosUI
 import SwiftUI
-import UIKit
 import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#endif
 
 struct ChatView: View {
     @Environment(\.theme) private var theme
@@ -28,6 +30,8 @@ struct ChatView: View {
     @State private var showReferencePicker = false
     @State private var showImagePlayground = false
     @State private var imagePlaygroundConcept = ""
+    @State private var pendingImageUserPrompt: String?
+    @State private var exportedPDFURL: URL?
     @State private var showPythonScratchpad = false
     @State private var showStylePicker = false
     @State private var previewImageAttachment: ChatAttachment?
@@ -64,7 +68,7 @@ struct ChatView: View {
                     AvailabilityBanner(
                         diagnostics: store.diagnostics,
                         onOpenSettings: {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                            if let url = PlatformSystemSettings.appSettingsURL {
                                 openURL(url)
                             }
                         },
@@ -76,7 +80,17 @@ struct ChatView: View {
                     .padding(.top, 8)
                 }
 
-                if let activeProject {
+                if conversation.isTemporary {
+                    TemporaryChatBar {
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                        pendingAttachments.removeAll()
+                        pendingReferenceIDs.removeAll()
+                        store.exitTemporaryConversation()
+                        showToast("Temporärer Chat beendet")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                } else if let activeProject {
                     ActiveProjectBar(
                         project: activeProject,
                         onEdit: { onEditProject(activeProject) }
@@ -117,7 +131,8 @@ struct ChatView: View {
 
                 if messages.isEmpty {
                     MinimalWelcomeView(
-                        activeProject: activeProject,
+                        activeProject: conversation.isTemporary ? nil : activeProject,
+                        isTemporary: conversation.isTemporary,
                         welcome: store.welcomeContent,
                         isRefreshing: store.isRefreshingWelcome,
                         canChat: store.diagnostics.status.canChat,
@@ -125,7 +140,7 @@ struct ChatView: View {
                         onTapPrompt: { prompt in
                             draft = ""
                             composerFocused = false
-                            store.sendMessage(prompt)
+                            handlePromptSubmission(prompt, attachments: [], refs: [])
                         },
                         onShuffle: {
                             store.refreshWelcomeExperience(forceNew: true)
@@ -154,11 +169,25 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             liquidGlassComposer
         }
-        .navigationTitle(messages.isEmpty ? (activeProject?.name ?? "") : conversation.title)
-        .navigationBarTitleDisplayMode(.inline)
+        #if os(iOS)
+        .background(
+            RollingScreenshotBridge(
+                conversation: conversation,
+                project: activeProject,
+                theme: theme
+            )
+            .frame(width: 0, height: 0)
+        )
+        #endif
+        .navigationTitle(
+            conversation.isTemporary
+                ? ChatConversation.temporaryTitle
+                : (messages.isEmpty ? (activeProject?.name ?? "") : LatexMathFormatter.formatChatTitle(conversation.title))
+        )
+        .inlineNavTitleIfSupported()
         .toolbar {
             if showDrawerButton && !isSidebarOpen {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .platformLeading) {
                     Button(action: onOpenDrawer) {
                         Image(systemName: "sidebar.left")
                     }
@@ -166,13 +195,26 @@ struct ChatView: View {
                 }
             }
 
-            ToolbarItemGroup(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .platformTrailing) {
+                if !conversation.isTemporary {
+                    Button {
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                        pendingAttachments.removeAll()
+                        pendingReferenceIDs.removeAll()
+                        store.createTemporaryConversation()
+                        showToast("Temporärer Chat aktiv")
+                    } label: {
+                        Image(systemName: "eye.slash")
+                    }
+                    .accessibilityLabel("Temporären Chat starten")
+                }
+
                 if !messages.isEmpty {
                     Button {
                         AppHaptics.light(enabled: store.preferences.hapticsEnabled)
                         pendingAttachments.removeAll()
                         pendingReferenceIDs.removeAll()
-                        store.createNewConversation(projectID: activeProject?.id)
+                        store.createNewConversation(projectID: conversation.isTemporary ? nil : activeProject?.id)
                     } label: {
                         Image(systemName: "square.and.pencil")
                     }
@@ -180,32 +222,52 @@ struct ChatView: View {
                 }
 
                 Menu {
-                    Button {
-                        pendingReferenceIDs = conversation.linkedConversationIDs
-                        showReferencePicker = true
-                    } label: {
-                        Label("Anderen Chat referenzieren", systemImage: "link")
-                    }
-
-                    Menu {
+                    if conversation.isTemporary {
                         Button {
-                            store.assignConversation(conversation.id, toProject: nil)
+                            pendingAttachments.removeAll()
+                            pendingReferenceIDs.removeAll()
+                            store.exitTemporaryConversation()
+                            showToast("Temporärer Chat beendet")
                         } label: {
-                            Label("Kein Projekt", systemImage: conversation.projectID == nil ? "checkmark" : "folder")
+                            Label("Temporären Chat beenden", systemImage: "xmark.circle")
                         }
-                        ForEach(store.projects) { project in
+                    } else {
+                        Button {
+                            pendingAttachments.removeAll()
+                            pendingReferenceIDs.removeAll()
+                            store.createTemporaryConversation()
+                            showToast("Temporärer Chat aktiv")
+                        } label: {
+                            Label("Temporärer Chat", systemImage: "eye.slash")
+                        }
+
+                        Button {
+                            pendingReferenceIDs = conversation.linkedConversationIDs
+                            showReferencePicker = true
+                        } label: {
+                            Label("Anderen Chat referenzieren", systemImage: "link")
+                        }
+
+                        Menu {
                             Button {
-                                store.assignConversation(conversation.id, toProject: project.id)
+                                store.assignConversation(conversation.id, toProject: nil)
                             } label: {
-                                Label(project.name, systemImage: conversation.projectID == project.id ? "checkmark" : project.symbol)
+                                Label("Kein Projekt", systemImage: conversation.projectID == nil ? "checkmark" : "folder")
                             }
+                            ForEach(store.projects) { project in
+                                Button {
+                                    store.assignConversation(conversation.id, toProject: project.id)
+                                } label: {
+                                    Label(project.name, systemImage: conversation.projectID == project.id ? "checkmark" : project.symbol)
+                                }
+                            }
+                            Divider()
+                            Button(action: onCreateProject) {
+                                Label("Neues Projekt…", systemImage: "folder.badge.plus")
+                            }
+                        } label: {
+                            Label("Projekt", systemImage: "folder")
                         }
-                        Divider()
-                        Button(action: onCreateProject) {
-                            Label("Neues Projekt…", systemImage: "folder.badge.plus")
-                        }
-                    } label: {
-                        Label("Projekt", systemImage: "folder")
                     }
 
                     Button {
@@ -214,12 +276,43 @@ struct ChatView: View {
                         Label("Antwort-Stil: \(store.activePreset.name)", systemImage: "sparkles")
                     }
 
+                    Menu {
+                        ForEach(ReasoningLevelPreference.allCases) { level in
+                            Button {
+                                store.updatePreferences { $0.reasoningLevel = level }
+                                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                                showToast(level == .off ? "Nachdenkmodus: Aus" : "Nachdenkmodus: \(level.title)")
+                            } label: {
+                                Label(
+                                    level.title,
+                                    systemImage: store.preferences.reasoningLevel == level ? "checkmark" : level.symbol
+                                )
+                            }
+                        }
+                    } label: {
+                        Label("Nachdenkmodus: \(store.preferences.reasoningLevel.title)", systemImage: store.preferences.reasoningLevel.symbol)
+                    }
+
                     if !messages.isEmpty {
                         ShareLink(
                             item: ConversationMarkdownExporter.export(conversation, project: activeProject),
-                            subject: Text(conversation.title)
+                            subject: Text(LatexMathFormatter.formatChatTitle(conversation.title))
                         ) {
-                            Label("Chat teilen", systemImage: "square.and.arrow.up")
+                            Label("Als Text teilen", systemImage: "square.and.arrow.up")
+                        }
+
+                        Button {
+                            if let url = ChatPDFRenderer.writeTemporaryPDF(
+                                conversation: conversation,
+                                project: activeProject,
+                                theme: theme
+                            ) {
+                                exportedPDFURL = url
+                            } else {
+                                showToast("PDF konnte nicht erstellt werden")
+                            }
+                        } label: {
+                            Label("Gesamten Chat als PDF", systemImage: "doc.richtext")
                         }
                     }
 
@@ -265,6 +358,7 @@ struct ChatView: View {
                 }
             }
         }
+        #if os(iOS)
         .sheet(isPresented: $showCameraPicker) {
             CameraPickerView { image in
                 Task {
@@ -286,6 +380,7 @@ struct ChatView: View {
             }
             .ignoresSafeArea()
         }
+        #endif
         .fileImporter(
             isPresented: $showDocumentImporter,
             allowedContentTypes: [.pdf, .plainText, .rtf, .json, .commaSeparatedText, .sourceCode, .xml],
@@ -320,15 +415,22 @@ struct ChatView: View {
             isPresented: $showImagePlayground,
             concept: imagePlaygroundConcept
         ) { url in
+            let savedConcept = imagePlaygroundConcept
+            let originalPrompt = pendingImageUserPrompt
             Task {
                 do {
                     let att = try await MediaAttachmentService.shared.importGeneratedImage(
                         from: url,
-                        promptHint: imagePlaygroundConcept
+                        promptHint: savedConcept
                     )
                     await MainActor.run {
-                        store.appendGeneratedImage(attachment: att, promptHint: imagePlaygroundConcept)
+                        store.appendGeneratedImage(
+                            attachment: att,
+                            promptHint: savedConcept,
+                            originalUserPrompt: originalPrompt
+                        )
                         imagePlaygroundConcept = ""
+                        pendingImageUserPrompt = nil
                         draft = ""
                     }
                 } catch {
@@ -336,6 +438,17 @@ struct ChatView: View {
                         alertMessage = error.localizedDescription
                     }
                 }
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { exportedPDFURL != nil },
+            set: { if !$0 { exportedPDFURL = nil } }
+        )) {
+            if let pdfURL = exportedPDFURL {
+                PDFShareSheet(
+                    pdfURL: pdfURL,
+                    title: LatexMathFormatter.formatChatTitle(conversation.title)
+                )
             }
         }
         .sheet(item: $previewImageAttachment) { att in
@@ -429,7 +542,7 @@ struct ChatView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .interactiveKeyboardDismissIfSupported()
             .onChange(of: messages.count) { _, _ in
                 withAnimation(.easeOut(duration: 0.25)) {
                     proxy.scrollTo("bottom-anchor", anchor: .bottom)
@@ -463,6 +576,52 @@ struct ChatView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            // Aktive Nachdenkmodus-Pille direkt über dem Composer (nur sichtbar, wenn aktiv!)
+            if store.preferences.reasoningLevel.isEnabled {
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(ReasoningLevelPreference.allCases) { level in
+                            Button {
+                                store.updatePreferences { $0.reasoningLevel = level }
+                                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                            } label: {
+                                Label(
+                                    level.title,
+                                    systemImage: store.preferences.reasoningLevel == level ? "checkmark" : level.symbol
+                                )
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: store.preferences.reasoningLevel.symbol)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.accent)
+                            Text("Nachdenkmodus: \(store.preferences.reasoningLevel.title)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.text)
+                        }
+                    }
+
+                    Button {
+                        store.updatePreferences { $0.reasoningLevel = .off }
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(theme.secondaryText)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Nachdenkmodus ausschalten")
+                }
+                .padding(.leading, 13)
+                .padding(.trailing, 7)
+                .padding(.vertical, 6)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if !pendingAttachments.isEmpty || !pendingReferenceIDs.isEmpty {
                 PendingAttachmentStrip(
                     attachments: pendingAttachments,
@@ -493,6 +652,7 @@ struct ChatView: View {
                             Label("Foto aus Mediathek", systemImage: "photo.on.rectangle")
                         }
 
+                        #if os(iOS)
                         if UIImagePickerController.isSourceTypeAvailable(.camera) {
                             Button {
                                 showCameraPicker = true
@@ -500,6 +660,7 @@ struct ChatView: View {
                                 Label("Foto aufnehmen", systemImage: "camera")
                             }
                         }
+                        #endif
 
                         Button {
                             showDocumentImporter = true
@@ -507,11 +668,13 @@ struct ChatView: View {
                             Label("Dokument (PDF, Text, Code)", systemImage: "doc.badge.plus")
                         }
 
-                        Button {
-                            pendingReferenceIDs = conversation.linkedConversationIDs
-                            showReferencePicker = true
-                        } label: {
-                            Label("Anderen Chat referenzieren", systemImage: "link")
+                        if !conversation.isTemporary {
+                            Button {
+                                pendingReferenceIDs = conversation.linkedConversationIDs
+                                showReferencePicker = true
+                            } label: {
+                                Label("Anderen Chat referenzieren", systemImage: "link")
+                            }
                         }
 
                         Divider()
@@ -529,6 +692,23 @@ struct ChatView: View {
                         }
 
                         Divider()
+
+                        Menu {
+                            ForEach(ReasoningLevelPreference.allCases) { level in
+                                Button {
+                                    store.updatePreferences { $0.reasoningLevel = level }
+                                    AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                                    showToast(level == .off ? "Nachdenkmodus: Aus" : "Nachdenkmodus: \(level.title)")
+                                } label: {
+                                    Label(
+                                        level.title,
+                                        systemImage: store.preferences.reasoningLevel == level ? "checkmark" : level.symbol
+                                    )
+                                }
+                            }
+                        } label: {
+                            Label("Nachdenkmodus: \(store.preferences.reasoningLevel.title)", systemImage: store.preferences.reasoningLevel.symbol)
+                        }
 
                         Menu {
                             ForEach(WebSearchMode.allCases) { mode in
@@ -730,9 +910,11 @@ struct ChatView: View {
         }
     }
 
-    private func triggerImagePlayground() {
+    private func triggerImagePlayground(concept: String? = nil, originalUserPrompt: String? = nil) {
         if supportsImagePlayground {
-            imagePlaygroundConcept = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolved = (concept ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
+            imagePlaygroundConcept = resolved
+            pendingImageUserPrompt = originalUserPrompt
             showImagePlayground = true
         } else {
             alertMessage = "Bilderstellung über Apple Image Playground ist nur auf echten Geräten mit aktivierter Apple Intelligence verfügbar."
@@ -741,7 +923,7 @@ struct ChatView: View {
 
     private func submitDraft() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!trimmed.isEmpty || !pendingAttachments.isEmpty), !store.isGenerating, store.diagnostics.status.canChat else {
+        guard (!trimmed.isEmpty || !pendingAttachments.isEmpty), !store.isGenerating else {
             return
         }
         let attachmentsToSend = pendingAttachments
@@ -751,10 +933,31 @@ struct ChatView: View {
         pendingReferenceIDs = []
         composerFocused = false
 
+        handlePromptSubmission(trimmed, attachments: attachmentsToSend, refs: refsToSend)
+    }
+
+    private func handlePromptSubmission(_ prompt: String, attachments: [ChatAttachment], refs: [UUID]) {
+        // Automatische Bilderstellung: Sobald der Nutzer nach einem Bild fragt (z. B. „Erstelle ein Bild von …“),
+        // startet Apple Image Playground direkt mit dem erkannten Bildwunsch statt erst über das `+`-Menü!
+        if attachments.isEmpty,
+           let extractedConcept = ImageGenerationIntentDetector.extractImageConcept(from: prompt) {
+            if supportsImagePlayground {
+                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                showToast("Bilderstellung wird gestartet…")
+                triggerImagePlayground(concept: extractedConcept, originalUserPrompt: prompt)
+                return
+            } else {
+                alertMessage = "Bilderstellung über Apple Image Playground ist auf diesem Gerät bzw. im Simulator nicht verfügbar."
+                return
+            }
+        }
+
+        guard store.diagnostics.status.canChat else { return }
+
         store.sendMessage(
-            trimmed,
-            attachments: attachmentsToSend,
-            explicitReferencedChatIDs: refsToSend,
+            prompt,
+            attachments: attachments,
+            explicitReferencedChatIDs: refs,
             spokenInput: false
         )
     }
@@ -798,6 +1001,7 @@ struct ChatView: View {
 private struct MinimalWelcomeView: View {
     @Environment(\.theme) private var theme
     let activeProject: ChatProject?
+    let isTemporary: Bool
     let welcome: WelcomeContent
     let isRefreshing: Bool
     let canChat: Bool
@@ -812,7 +1016,19 @@ private struct MinimalWelcomeView: View {
                     Spacer(minLength: 28)
 
                     VStack(spacing: 12) {
-                        if let activeProject {
+                        if isTemporary {
+                            HStack(spacing: 7) {
+                                Image(systemName: "eye.slash.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.accent)
+                                Text("Temporärer Chat")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(theme.text)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(theme.accentSoft, in: Capsule())
+                        } else if let activeProject {
                             HStack(spacing: 8) {
                                 Image(systemName: activeProject.symbol)
                                     .font(.caption.weight(.semibold))
@@ -829,7 +1045,7 @@ private struct MinimalWelcomeView: View {
                             )
                         }
 
-                        Text(welcome.headline)
+                        Text(isTemporary ? "Privat & spurlos." : welcome.headline)
                             .font(.system(size: 33, weight: .bold, design: .rounded))
                             .tracking(-0.6)
                             .lineSpacing(2)
@@ -838,7 +1054,12 @@ private struct MinimalWelcomeView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .contentTransition(.opacity)
 
-                        if let subline = welcome.subline, !subline.isEmpty {
+                        if isTemporary {
+                            Text("Wird nicht im Verlauf gespeichert, nicht von anderen Chats gesehen und beim Verlassen sofort gelöscht.")
+                                .font(.subheadline)
+                                .foregroundStyle(theme.secondaryText)
+                                .multilineTextAlignment(.center)
+                        } else if let subline = welcome.subline, !subline.isEmpty {
                             Text(subline)
                                 .font(.subheadline)
                                 .foregroundStyle(theme.secondaryText)
@@ -849,62 +1070,64 @@ private struct MinimalWelcomeView: View {
                     .padding(.horizontal, 26)
                     .frame(maxWidth: 480)
 
-                    // 3 intelligente, kontextbewusste Liquid-Glass-Vorschläge
-                    VStack(spacing: 11) {
-                        ForEach(welcome.suggestions.prefix(3)) { starter in
-                            Button {
-                                AppHaptics.light(enabled: hapticsEnabled)
-                                onTapPrompt(starter.prompt)
-                            } label: {
-                                HStack(spacing: 13) {
-                                    Image(systemName: starter.symbol)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(theme.accent)
-                                        .frame(width: 24)
-                                    Text(starter.title)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(theme.text)
-                                        .multilineTextAlignment(.leading)
-                                        .lineLimit(2)
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "arrow.up.right")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(theme.secondaryText.opacity(0.55))
+                    // 3 intelligente, kontextbewusste Liquid-Glass-Vorschläge (nicht im temporären Modus)
+                    if !isTemporary {
+                        VStack(spacing: 11) {
+                            ForEach(welcome.suggestions.prefix(3)) { starter in
+                                Button {
+                                    AppHaptics.light(enabled: hapticsEnabled)
+                                    onTapPrompt(starter.prompt)
+                                } label: {
+                                    HStack(spacing: 13) {
+                                        Image(systemName: starter.symbol)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(theme.accent)
+                                            .frame(width: 24)
+                                        Text(starter.title)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(theme.text)
+                                            .multilineTextAlignment(.leading)
+                                            .lineLimit(2)
+                                        Spacer(minLength: 8)
+                                        Image(systemName: "arrow.up.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(theme.secondaryText.opacity(0.55))
+                                    }
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 15)
+                                    .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
                                 }
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 15)
-                                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                                .buttonStyle(.plain)
+                                .disabled(!canChat)
+                                .opacity(canChat ? 1 : 0.45)
                             }
-                            .buttonStyle(.plain)
-                            .disabled(!canChat)
-                            .opacity(canChat ? 1 : 0.45)
                         }
-                    }
-                    .padding(.horizontal, 22)
-                    .frame(maxWidth: 460)
+                        .padding(.horizontal, 22)
+                        .frame(maxWidth: 460)
 
-                    // Dezente Spielerei: per Tipp neue lokale Sprüche & Ideen würfeln
-                    Button {
-                        AppHaptics.light(enabled: hapticsEnabled)
-                        onShuffle()
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isRefreshing {
-                                ProgressView()
-                                    .controlSize(.mini)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.caption2.weight(.semibold))
+                        // Dezente Spielerei: per Tipp neue lokale Sprüche & Ideen würfeln
+                        Button {
+                            AppHaptics.light(enabled: hapticsEnabled)
+                            onShuffle()
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isRefreshing {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.caption2.weight(.semibold))
+                                }
+                                Text(isRefreshing ? "Denkt sich neue Ideen aus…" : "Neue Impulse")
+                                    .font(.caption.weight(.medium))
                             }
-                            Text(isRefreshing ? "Denkt sich neue Ideen aus…" : "Neue Impulse")
-                                .font(.caption.weight(.medium))
+                            .foregroundStyle(theme.secondaryText.opacity(0.8))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
                         }
-                        .foregroundStyle(theme.secondaryText.opacity(0.8))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .buttonStyle(.plain)
+                        .disabled(isRefreshing)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isRefreshing)
 
                     Spacer(minLength: 36)
                 }
@@ -912,7 +1135,7 @@ private struct MinimalWelcomeView: View {
                 .frame(minHeight: geo.size.height)
                 .animation(.easeInOut(duration: 0.32), value: welcome)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .interactiveKeyboardDismissIfSupported()
         }
     }
 }
@@ -949,7 +1172,7 @@ private struct MessageRowView: View {
                                         Button {
                                             onTapImage(att)
                                         } label: {
-                                            Image(uiImage: img)
+                                            Image(platformImage: img)
                                                 .resizable()
                                                 .scaledToFill()
                                                 .frame(width: 120, height: 120)
@@ -979,7 +1202,7 @@ private struct MessageRowView: View {
                 if !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     HStack {
                         Spacer(minLength: 48)
-                        Text(message.text)
+                        Text(LatexMathFormatter.formatInlineForPlainText(message.text))
                             .font(.body)
                             .lineSpacing(3)
                             .foregroundStyle(theme.userBubbleText)
@@ -999,7 +1222,7 @@ private struct MessageRowView: View {
                                 HStack(spacing: 5) {
                                     Image(systemName: "link")
                                         .font(.caption2)
-                                    Text(title)
+                                    Text(LatexMathFormatter.formatChatTitle(title))
                                         .font(.caption.weight(.medium))
                                         .lineLimit(1)
                                 }
@@ -1014,12 +1237,12 @@ private struct MessageRowView: View {
 
                 // Erstellte Bilder mit klaren Download-/Teilen-Buttons
                 ForEach(message.attachments.filter(\.isImage)) { att in
-                    if let uiImage = MediaAttachmentService.shared.loadImage(named: att.storedFileName) {
+                    if let platformImage = MediaAttachmentService.shared.loadImage(named: att.storedFileName) {
                         VStack(alignment: .leading, spacing: 10) {
                             Button {
                                 onTapImage(att)
                             } label: {
-                                Image(uiImage: uiImage)
+                                Image(platformImage: platformImage)
                                     .resizable()
                                     .scaledToFit()
                                     .frame(maxWidth: 340)
@@ -1114,7 +1337,7 @@ private struct MessageRowView: View {
                 if !isStreamingThisMessage && !message.text.isEmpty && !message.isError {
                     HStack(spacing: 4) {
                         Button {
-                            UIPasteboard.general.string = message.text
+                            PlatformPasteboard.copy(message.text)
                             AppHaptics.success(enabled: hapticsEnabled)
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 copied = true
@@ -1161,18 +1384,27 @@ private struct MessageRowView: View {
 
                         Spacer()
 
-                        // Dezenter Zeitstempel (Tag.Monat., Uhrzeit) + winziges Herkunftssymbol (Schloss lokal / Globus Web)
+                        // Dezenter Zeitstempel + Herkunft: immer „🔒 Lokal“, bei Websuche zusätzlich „🌐 Web“
                         HStack(spacing: 4) {
-                            Image(systemName: message.webSources.isEmpty ? "lock.fill" : "globe")
+                            Image(systemName: "lock.fill")
                                 .font(.system(size: 9.5))
+                            Text("Lokal")
+                                .font(.caption2.weight(.medium))
                             if !message.webSources.isEmpty {
-                                Text("Web ·")
+                                Text("·")
+                                    .font(.caption2)
+                                Image(systemName: "globe")
+                                    .font(.system(size: 9.5))
+                                Text("Web")
                                     .font(.caption2.weight(.medium))
                             }
+                            Text("·")
+                                .font(.caption2)
                             Text(TemporalContextFormatter.messageFooterStamp(for: message.createdAt))
                                 .font(.caption2.monospacedDigit())
                         }
                         .foregroundStyle(theme.secondaryText.opacity(0.62))
+                        .lineLimit(1)
                     }
                     .padding(.leading, -6)
                 }
@@ -1183,6 +1415,84 @@ private struct MessageRowView: View {
 }
 
 // MARK: - Dezente Liquid-Glass-Hilfsleisten
+
+private struct TemporaryChatBar: View {
+    @Environment(\.theme) private var theme
+    let onExit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "eye.slash.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.accent)
+            Text("Temporärer Chat · Wird nicht gespeichert")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(theme.text)
+                .lineLimit(1)
+            Spacer()
+            Button(action: onExit) {
+                Text("Beenden")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(theme.accentSoft, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+        .frame(maxWidth: 760)
+    }
+}
+
+private struct PDFShareSheet: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    let pdfURL: URL
+    let title: String
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Image(systemName: "doc.richtext.fill")
+                    .font(.system(size: 46))
+                    .foregroundStyle(theme.accent)
+                Text("Chat-PDF bereit")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(theme.text)
+                Text("Der komplette Verlauf „\(title)“ wurde als durchgehendes PDF erzeugt – inkl. Formeln, Tabellen und Grafiken.")
+                    .font(.subheadline)
+                    .foregroundStyle(theme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+
+                ShareLink(item: pdfURL) {
+                    Label("PDF teilen oder sichern", systemImage: "square.and.arrow.up")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(theme.accentButtonForeground)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
+                        .background(theme.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.groundTop.ignoresSafeArea())
+            .navigationTitle("PDF-Export")
+            .inlineNavTitleIfSupported()
+            .toolbar {
+                ToolbarItem(placement: .platformTrailing) {
+                    Button("Fertig") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
 
 private struct ActiveProjectBar: View {
     @Environment(\.theme) private var theme
@@ -1263,7 +1573,7 @@ private struct PendingAttachmentStrip: View {
                 ForEach(attachments) { att in
                     ZStack(alignment: .topTrailing) {
                         if att.isImage, let img = MediaAttachmentService.shared.loadImage(named: att.storedFileName) {
-                            Image(uiImage: img)
+                            Image(platformImage: img)
                                 .resizable()
                                 .scaledToFill()
                                 .frame(width: 64, height: 64)

@@ -1,5 +1,5 @@
+import CoreGraphics
 import Foundation
-import UIKit
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -63,6 +63,7 @@ struct ModelDiagnostics: Equatable, Sendable {
     let detail: String
     let supportsGerman: Bool
     let supportsNativeVision: Bool
+    let supportsNativeReasoning: Bool
     let modelVariantName: String
     let contextTokenLimit: Int
     let isSimulator: Bool
@@ -293,9 +294,10 @@ final class FoundationAIService: @unchecked Sendable {
         return ModelDiagnostics(
             status: .simulatorPreview,
             headline: "Simulator-Vorschaumodus aktiv",
-            detail: "Im iOS-Simulator liefert Apple kein echtes On-Device-Sprachmodell. Oberfläche, Projekte, Websuche, Anhänge und Streaming lassen sich hier prüfen – das echte Apple-Modell läuft direkt auf deinem iPhone oder iPhone Duo.",
+            detail: "Im iOS-Simulator liefert Apple kein echtes On-Device-Sprachmodell. Oberfläche, Projekte, Websuche, Anhänge und Streaming lassen sich hier prüfen – das echte Apple-Modell läuft direkt auf deinem iPhone, iPhone Duo, iPad oder Apple-Silicon-Mac.",
             supportsGerman: true,
             supportsNativeVision: true,
+            supportsNativeReasoning: false,
             modelVariantName: "Simulator-Vorschau (kein echtes Modell)",
             contextTokenLimit: 4096,
             isSimulator: true
@@ -308,12 +310,14 @@ final class FoundationAIService: @unchecked Sendable {
         var variantName = "Apple On-Device Foundation Model"
         var contextLimit = 4096
         var supportsVision = false
-        if #available(iOS 27.0, *) {
+        var supportsReasoning = false
+        if #available(iOS 27.0, macOS 27.0, *) {
             variantName = model.variant.displayName
             if model.contextSize > 0 {
                 contextLimit = model.contextSize
             }
-            supportsVision = true
+            supportsVision = model.capabilities.contains(.vision)
+            supportsReasoning = model.capabilities.contains(.reasoning)
         }
 
         switch model.availability {
@@ -324,6 +328,7 @@ final class FoundationAIService: @unchecked Sendable {
                 detail: "Alle Antworten werden direkt auf deinem Gerät berechnet – im Flugmodus komplett offline, und mit Netz auf Wunsch mit automatischer Live-Websuche.",
                 supportsGerman: supportsDE,
                 supportsNativeVision: supportsVision,
+                supportsNativeReasoning: supportsReasoning,
                 modelVariantName: variantName,
                 contextTokenLimit: contextLimit,
                 isSimulator: false
@@ -334,9 +339,10 @@ final class FoundationAIService: @unchecked Sendable {
                 return ModelDiagnostics(
                     status: .notEnabled,
                     headline: "Apple Intelligence ist noch ausgeschaltet",
-                    detail: "Öffne auf deinem iPhone Einstellungen → Apple Intelligence & Siri und aktiviere Apple Intelligence. Danach lädt das Modell einmalig per WLAN herunter.",
+                    detail: "Öffne Einstellungen → Apple Intelligence & Siri und aktiviere Apple Intelligence. Danach lädt das Modell einmalig per WLAN herunter.",
                     supportsGerman: supportsDE,
                     supportsNativeVision: supportsVision,
+                    supportsNativeReasoning: supportsReasoning,
                     modelVariantName: variantName,
                     contextTokenLimit: contextLimit,
                     isSimulator: false
@@ -345,9 +351,10 @@ final class FoundationAIService: @unchecked Sendable {
                 return ModelDiagnostics(
                     status: .downloading,
                     headline: "Das Offline-Modell wird noch vorbereitet",
-                    detail: "iOS lädt oder optimiert das Sprachmodell gerade im Hintergrund (am besten mit WLAN und Strom). Sobald es fertig ist, funktioniert der Chat komplett offline.",
+                    detail: "Das System lädt oder optimiert das Sprachmodell gerade im Hintergrund (am besten mit WLAN und Strom). Sobald es fertig ist, funktioniert der Chat komplett offline.",
                     supportsGerman: supportsDE,
                     supportsNativeVision: supportsVision,
+                    supportsNativeReasoning: supportsReasoning,
                     modelVariantName: variantName,
                     contextTokenLimit: contextLimit,
                     isSimulator: false
@@ -359,6 +366,7 @@ final class FoundationAIService: @unchecked Sendable {
                     detail: "Für das lokale Foundation Model braucht es mindestens ein iPhone 15 Pro / Pro Max, ein iPhone der 16/17/18-Serie, ein iPhone Duo oder ein iPad/Mac mit Apple Silicon.",
                     supportsGerman: false,
                     supportsNativeVision: false,
+                    supportsNativeReasoning: false,
                     modelVariantName: "Nicht verfügbar",
                     contextTokenLimit: 0,
                     isSimulator: false
@@ -370,6 +378,7 @@ final class FoundationAIService: @unchecked Sendable {
                     detail: "Apples Sprachmodell meldet gerade einen unbekannten Status. Prüfe Einstellungen → Apple Intelligence & Siri oder starte die App kurz neu.",
                     supportsGerman: supportsDE,
                     supportsNativeVision: supportsVision,
+                    supportsNativeReasoning: supportsReasoning,
                     modelVariantName: variantName,
                     contextTokenLimit: contextLimit,
                     isSimulator: false
@@ -383,6 +392,7 @@ final class FoundationAIService: @unchecked Sendable {
             detail: "Dieses System enthält kein Apple FoundationModels-Framework.",
             supportsGerman: false,
             supportsNativeVision: false,
+            supportsNativeReasoning: false,
             modelVariantName: "Nicht verfügbar",
             contextTokenLimit: 0,
             isSimulator: false
@@ -410,8 +420,10 @@ final class FoundationAIService: @unchecked Sendable {
         explicitReferencedChats: [ChatConversation],
         allConversations: [ChatConversation],
         creativity: CreativityMode,
+        reasoningLevel: ReasoningLevelPreference = .off,
         webSearchMode: WebSearchMode,
         isOnline: Bool,
+        isTemporaryChat: Bool = false,
         onPhaseChange: @escaping @Sendable @MainActor (GenerationPhase) -> Void,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> StreamReplyOutcome {
@@ -490,8 +502,9 @@ final class FoundationAIService: @unchecked Sendable {
 
         await onPhaseChange(.thinking)
 
-        let referencedDigest = CrossChatReferenceResolver.formatDigest(for: referencedConversations)
-        let hasOtherChats = allConversations.contains { $0.id != conversationID && !$0.messages.isEmpty }
+        let searchableConversations = allConversations.filter { !$0.isTemporary }
+        let referencedDigest = isTemporaryChat ? "" : CrossChatReferenceResolver.formatDigest(for: referencedConversations)
+        let hasOtherChats = !isTemporaryChat && searchableConversations.contains { $0.id != conversationID && !$0.messages.isEmpty }
         let allowWebTool = isOnline && webSearchMode != .off
         let dateAnchors = TemporalContextFormatter.buildDateAnchors(now: startedAt)
         let lastHistoryDate = history.last(where: { !$0.isError })?.createdAt
@@ -504,6 +517,7 @@ final class FoundationAIService: @unchecked Sendable {
             referencedTitles: referencedTitles,
             webSummary: prefetchedWebSummary,
             webSources: prefetchedSources,
+            reasoningLevel: reasoningLevel,
             startedAt: startedAt,
             onToken: onToken
         )
@@ -523,12 +537,13 @@ final class FoundationAIService: @unchecked Sendable {
             hasChatSearchTool: hasOtherChats,
             hasWebSearchTool: allowWebTool,
             hasChartTool: true,
-            currentDateDescription: dateAnchors
+            currentDateDescription: dateAnchors,
+            reasoningLevel: reasoningLevel
         )
 
         let imageAttachments = attachments.filter(\.isImage)
         let loadedCGImages: [CGImage] = imageAttachments.compactMap { att in
-            MediaAttachmentService.shared.loadImage(named: att.storedFileName)?.cgImage
+            MediaAttachmentService.shared.loadImage(named: att.storedFileName)?.platformCGImage
         }
         let useNativeVision = diag.supportsNativeVision && !loadedCGImages.isEmpty
 
@@ -583,11 +598,13 @@ final class FoundationAIService: @unchecked Sendable {
                 SearchOtherChatsTool(
                     currentConversationID: conversationID,
                     projectID: project?.id,
-                    allConversations: allConversations,
+                    allConversations: searchableConversations,
                     recorder: chatRecorder
                 )
             )
         }
+
+        let useNativeReasoning = diag.supportsNativeReasoning && reasoningLevel.isEnabled
 
         do {
             let text = try await executeStreamWithVisionFallback(
@@ -599,6 +616,7 @@ final class FoundationAIService: @unchecked Sendable {
                 cgImages: useNativeVision ? loadedCGImages : [],
                 tools: tools,
                 creativity: creativity,
+                reasoningLevel: useNativeReasoning ? reasoningLevel : .off,
                 now: startedAt,
                 onToken: onToken
             )
@@ -630,6 +648,7 @@ final class FoundationAIService: @unchecked Sendable {
                     cgImages: useNativeVision ? loadedCGImages : [],
                     tools: tools,
                     creativity: creativity,
+                    reasoningLevel: useNativeReasoning ? reasoningLevel : .off,
                     now: startedAt,
                     onToken: onToken
                 )
@@ -676,10 +695,11 @@ final class FoundationAIService: @unchecked Sendable {
         cgImages: [CGImage],
         tools: [any Tool],
         creativity: CreativityMode,
+        reasoningLevel: ReasoningLevelPreference,
         now: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
-        if #available(iOS 27.0, *), !cgImages.isEmpty {
+        if #available(iOS 27.0, macOS 27.0, *), !cgImages.isEmpty {
             do {
                 return try await executeMultimodalStream(
                     includedHistory: includedHistory,
@@ -688,6 +708,7 @@ final class FoundationAIService: @unchecked Sendable {
                     cgImages: cgImages,
                     tools: tools,
                     creativity: creativity,
+                    reasoningLevel: reasoningLevel,
                     now: now,
                     onToken: onToken
                 )
@@ -708,6 +729,7 @@ final class FoundationAIService: @unchecked Sendable {
                     promptText: ocrPrompt,
                     tools: tools,
                     creativity: creativity,
+                    reasoningLevel: reasoningLevel,
                     now: now,
                     onToken: onToken
                 )
@@ -720,12 +742,27 @@ final class FoundationAIService: @unchecked Sendable {
             promptText: formattedPrompt,
             tools: tools,
             creativity: creativity,
+            reasoningLevel: reasoningLevel,
             now: now,
             onToken: onToken
         )
     }
 
-    @available(iOS 27.0, *)
+    @available(iOS 27.0, macOS 27.0, *)
+    private func makeContextOptions(for level: ReasoningLevelPreference) -> ContextOptions {
+        switch level {
+        case .off:
+            return ContextOptions()
+        case .light:
+            return ContextOptions(reasoningLevel: .light)
+        case .moderate:
+            return ContextOptions(reasoningLevel: .moderate)
+        case .deep:
+            return ContextOptions(reasoningLevel: .deep)
+        }
+    }
+
+    @available(iOS 27.0, macOS 27.0, *)
     private func executeMultimodalStream(
         includedHistory: [ChatMessage],
         instructions: String,
@@ -733,12 +770,14 @@ final class FoundationAIService: @unchecked Sendable {
         cgImages: [CGImage],
         tools: [any Tool],
         creativity: CreativityMode,
+        reasoningLevel: ReasoningLevelPreference,
         now: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
         let session = makeSession(instructions: instructions, history: includedHistory, tools: tools, now: now)
         let options = GenerationOptions(temperature: creativity.temperature)
-        let stream = session.streamResponse(options: options) {
+        let contextOptions = makeContextOptions(for: reasoningLevel)
+        let stream = session.streamResponse(options: options, contextOptions: contextOptions) {
             promptText
             for cgImage in cgImages {
                 Attachment(cgImage)
@@ -761,12 +800,32 @@ final class FoundationAIService: @unchecked Sendable {
         promptText: String,
         tools: [any Tool],
         creativity: CreativityMode,
+        reasoningLevel: ReasoningLevelPreference,
         now: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> String {
         let session = makeSession(instructions: instructions, history: includedHistory, tools: tools, now: now)
         let options = GenerationOptions(temperature: creativity.temperature)
-        let stream = session.streamResponse(to: promptText, options: options)
+
+        if #available(iOS 27.0, macOS 27.0, *), reasoningLevel.isEnabled {
+            do {
+                let contextOptions = makeContextOptions(for: reasoningLevel)
+                let stream = session.streamResponse(to: promptText, options: options, contextOptions: contextOptions)
+                var latestContent = ""
+                for try await snapshot in stream {
+                    try Task.checkCancellation()
+                    latestContent = TemporalContextFormatter.stripLeakedTimestampPrefix(snapshot.content)
+                    await onToken(latestContent)
+                }
+                return TemporalContextFormatter.stripLeakedTimestampPrefix(latestContent)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch let error where isUnsupportedCapabilityError(error) {
+                // Sanfter Fallback ohne natives Reasoning-Flag (die strukturierte Nachdenk-Anweisung bleibt aktiv).
+            }
+        }
+
+        let fallbackSession = makeSession(instructions: instructions, history: includedHistory, tools: tools, now: now)
+        let stream = fallbackSession.streamResponse(to: promptText, options: options)
 
         var latestContent = ""
         for try await snapshot in stream {
@@ -843,7 +902,7 @@ final class FoundationAIService: @unchecked Sendable {
     }
 
     private func isContextOverflow(_ error: Error) -> Bool {
-        if #available(iOS 27.0, *), let lmError = error as? LanguageModelError {
+        if #available(iOS 27.0, macOS 27.0, *), let lmError = error as? LanguageModelError {
             if case .contextSizeExceeded = lmError { return true }
         }
         if let genError = error as? LanguageModelSession.GenerationError {
@@ -852,8 +911,15 @@ final class FoundationAIService: @unchecked Sendable {
         return false
     }
 
+    private func isUnsupportedCapabilityError(_ error: Error) -> Bool {
+        if #available(iOS 27.0, macOS 27.0, *), let lmError = error as? LanguageModelError {
+            if case .unsupportedCapability = lmError { return true }
+        }
+        return false
+    }
+
     private func isUnsupportedImageError(_ error: Error) -> Bool {
-        if #available(iOS 27.0, *), let lmError = error as? LanguageModelError {
+        if #available(iOS 27.0, macOS 27.0, *), let lmError = error as? LanguageModelError {
             switch lmError {
             case .unsupportedCapability, .unsupportedTranscriptContent:
                 return true
@@ -867,7 +933,7 @@ final class FoundationAIService: @unchecked Sendable {
     private func mapModelError(_ error: Error) -> Error {
         if error is CancellationError { return error }
 
-        if #available(iOS 27.0, *), let lmError = error as? LanguageModelError {
+        if #available(iOS 27.0, macOS 27.0, *), let lmError = error as? LanguageModelError {
             switch lmError {
             case .contextSizeExceeded:
                 return FoundationAIError.contextOverflow
@@ -1073,10 +1139,14 @@ final class FoundationAIService: @unchecked Sendable {
         referencedTitles: [String],
         webSummary: String?,
         webSources: [WebSource],
+        reasoningLevel: ReasoningLevelPreference,
         startedAt: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> StreamReplyOutcome {
         var extraLines: [String] = []
+        if reasoningLevel.isEnabled {
+            extraLines.append("- **Nachdenkmodus:** \(reasoningLevel.title) aktiv.")
+        }
         if let project {
             extraLines.append("- **Aktives Projekt:** „\(project.name)“ (übergeordnete Anweisungen wurden zuerst gelesen).")
         }

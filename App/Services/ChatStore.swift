@@ -161,6 +161,7 @@ final class ChatStore {
         guard activeConversationID != id else { return }
         stopGeneration()
         voice.stopSpeaking()
+        cleanupTemporaryConversations(except: id)
         activeConversationID = id
         contextNotice = nil
         prewarmCurrentContext()
@@ -174,8 +175,9 @@ final class ChatStore {
         stopGeneration()
         voice.stopSpeaking()
         contextNotice = nil
+        cleanupTemporaryConversations(except: nil)
 
-        if let current = activeConversation, current.isEmpty, current.projectID == projectID {
+        if let current = activeConversation, !current.isTemporary, current.isEmpty, current.projectID == projectID {
             if let presetID {
                 setPreset(presetID, for: current.id)
             }
@@ -193,6 +195,61 @@ final class ChatStore {
         prewarmCurrentContext()
         refreshWelcomeExperience(forceNew: true)
         return newConvo
+    }
+
+    /// Startet einen privaten temporären Chat (wird nicht gespeichert, nicht in Cross-Chat-Suche verwendet
+    /// und verschwindet beim Verlassen oder Beenden der App rückstandslos).
+    @discardableResult
+    func createTemporaryConversation(presetID: String? = nil) -> ChatConversation {
+        stopGeneration()
+        voice.stopSpeaking()
+        contextNotice = nil
+        cleanupTemporaryConversations(except: nil)
+
+        let tempConvo = ChatConversation(
+            title: ChatConversation.temporaryTitle,
+            presetID: presetID ?? preferences.defaultPresetID,
+            projectID: nil,
+            isTemporary: true
+        )
+        conversations.insert(tempConvo, at: 0)
+        activeConversationID = tempConvo.id
+        prewarmCurrentContext()
+        refreshWelcomeExperience(forceNew: true)
+        return tempConvo
+    }
+
+    func exitTemporaryConversation() {
+        guard activeConversation?.isTemporary == true else { return }
+        stopGeneration()
+        voice.stopSpeaking()
+        cleanupTemporaryConversations(except: nil)
+        if let existing = ConversationFilter.filterAndSort(conversations, query: "").first {
+            activeConversationID = existing.id
+        } else {
+            let fresh = ChatConversation(presetID: preferences.defaultPresetID)
+            conversations = [fresh]
+            activeConversationID = fresh.id
+            saveConversations()
+        }
+        contextNotice = nil
+        prewarmCurrentContext()
+        if activeConversation?.isEmpty == true {
+            refreshWelcomeExperience(forceNew: false)
+        }
+    }
+
+    private func cleanupTemporaryConversations(except keepID: UUID?) {
+        let tempsToRemove = conversations.filter { $0.isTemporary && $0.id != keepID }
+        guard !tempsToRemove.isEmpty else { return }
+        for convo in tempsToRemove {
+            for msg in convo.messages {
+                for att in msg.attachments {
+                    MediaAttachmentService.shared.removeStoredFile(named: att.storedFileName)
+                }
+            }
+        }
+        conversations.removeAll { $0.isTemporary && $0.id != keepID }
     }
 
     func setPreset(_ presetID: String, for conversationID: UUID? = nil) {
@@ -362,7 +419,7 @@ final class ChatStore {
 
     // MARK: - Erstelltes Bild (Image Playground) direkt in den Chat einfügen
 
-    func appendGeneratedImage(attachment: ChatAttachment, promptHint: String) {
+    func appendGeneratedImage(attachment: ChatAttachment, promptHint: String, originalUserPrompt: String? = nil) {
         if activeConversationID == nil || !conversations.contains(where: { $0.id == activeConversationID }) {
             _ = createNewConversation()
         }
@@ -372,18 +429,21 @@ final class ChatStore {
         }
 
         let trimmedHint = promptHint.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedHint.isEmpty {
+        let userText = (originalUserPrompt?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (trimmedHint.isEmpty ? nil : "Bild erstellt: \(trimmedHint)")
+
+        if let userText {
             conversations[idx].messages.append(
-                ChatMessage(role: .user, text: "Bild erstellt: \(trimmedHint)")
+                ChatMessage(role: .user, text: userText)
             )
-            if !conversations[idx].didAutoRename {
+            if !conversations[idx].didAutoRename && !conversations[idx].isTemporary {
                 conversations[idx].title = ConversationTitleBuilder.makeSmartFallbackTitle(
-                    from: trimmedHint,
+                    from: trimmedHint.isEmpty ? userText : trimmedHint,
                     fallbackAttachmentName: attachment.displayName
                 )
                 conversations[idx].didAutoRename = true
             }
-        } else if !conversations[idx].didAutoRename {
+        } else if !conversations[idx].didAutoRename && !conversations[idx].isTemporary {
             conversations[idx].title = "Offline-Bild"
             conversations[idx].didAutoRename = true
         }
@@ -451,7 +511,8 @@ final class ChatStore {
         conversations[idx].messages.append(placeholderAssistant)
         conversations[idx].updatedAt = Date()
 
-        let shouldGenerateAITitle = !conversations[idx].didAutoRename
+        let isTemporary = conversations[idx].isTemporary
+        let shouldGenerateAITitle = !isTemporary && !conversations[idx].didAutoRename
         if shouldGenerateAITitle {
             conversations[idx].title = ConversationTitleBuilder.makeSmartFallbackTitle(
                 from: prompt,
@@ -557,12 +618,15 @@ final class ChatStore {
         generateSmartTitleAfterReply: Bool
     ) {
         let creativity = preferences.creativity
+        let reasoningLevel = preferences.reasoningLevel
         let globalCustom = preferences.customInstructions
         let webMode = preferences.webSearchMode
         let isOnline = network.isOnline
         let shouldNotifyBackground = preferences.notifyOnBackgroundCompletion
-        let chatTitle = conversations.first(where: { $0.id == conversationID })?.title ?? ChatConversation.defaultTitle
-        let allSnapshot = conversations
+        let activeConvo = conversations.first(where: { $0.id == conversationID })
+        let isTemporary = activeConvo?.isTemporary ?? false
+        let chatTitle = isTemporary ? ChatConversation.temporaryTitle : (activeConvo?.title ?? ChatConversation.defaultTitle)
+        let allSnapshot = conversations.filter { !$0.isTemporary }
         isGenerating = true
         generationPhase = .thinking
 
@@ -590,11 +654,13 @@ final class ChatStore {
                     history: priorHistory,
                     prompt: prompt,
                     attachments: attachments,
-                    explicitReferencedChats: explicitReferencedChats,
+                    explicitReferencedChats: isTemporary ? [] : explicitReferencedChats,
                     allConversations: allSnapshot,
                     creativity: creativity,
+                    reasoningLevel: reasoningLevel,
                     webSearchMode: webMode,
                     isOnline: isOnline,
+                    isTemporaryChat: isTemporary,
                     onPhaseChange: { phase in
                         self.generationPhase = phase
                     }
@@ -651,7 +717,7 @@ final class ChatStore {
                 if shouldNotifyBackground && !outcome.finalText.isEmpty {
                     await BackgroundCompletionService.shared.notifyReplyReadyIfInBackground(
                         chatTitle: chatTitle,
-                        replyText: finalBody
+                        replyText: isTemporary ? "Deine temporäre Antwort liegt bereit." : finalBody
                     )
                 }
 
@@ -785,7 +851,9 @@ final class ChatStore {
     private func saveConversations() {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(conversations) else { return }
+        // Temporäre Chats NIEMALS auf die Festplatte schreiben!
+        let persistent = conversations.filter { !$0.isTemporary }
+        guard let data = try? encoder.encode(persistent) else { return }
         try? data.write(to: conversationsURL, options: [.atomic])
     }
 

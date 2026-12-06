@@ -90,9 +90,9 @@ struct StylePickerView: View {
                 }
             }
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("Fertig") { dismiss() }
                         .fontWeight(.semibold)
                 }

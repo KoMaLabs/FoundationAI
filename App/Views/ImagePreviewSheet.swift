@@ -12,7 +12,7 @@ struct ImagePreviewSheet: View {
     @State private var saveError: String?
     @State private var isSaving = false
 
-    private var loadedImage: UIImage? {
+    private var loadedImage: PlatformImage? {
         MediaAttachmentService.shared.loadImage(named: attachment.storedFileName)
     }
 
@@ -25,8 +25,8 @@ struct ImagePreviewSheet: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                if let uiImage = loadedImage {
-                    Image(uiImage: uiImage)
+                if let platformImage = loadedImage {
+                    Image(platformImage: platformImage)
                         .resizable()
                         .scaledToFit()
                         .padding(12)
@@ -41,13 +41,16 @@ struct ImagePreviewSheet: View {
                 }
             }
             .navigationTitle(attachment.displayName)
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavTitleIfSupported()
+            #if os(iOS)
             .toolbarColorScheme(.dark, for: .navigationBar)
+            #endif
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .platformLeading) {
                     Button("Schließen") { dismiss() }
                 }
 
+                #if os(iOS)
                 ToolbarItemGroup(placement: .bottomBar) {
                     if let fileName = attachment.storedFileName {
                         Button {
@@ -70,6 +73,26 @@ struct ImagePreviewSheet: View {
                         }
                     }
                 }
+                #else
+                ToolbarItemGroup(placement: .platformTrailing) {
+                    if let fileName = attachment.storedFileName {
+                        Button {
+                            saveToPhotos(fileName: fileName)
+                        } label: {
+                            Label(
+                                savedConfirmation ? "Gesichert" : "In Fotos sichern",
+                                systemImage: savedConfirmation ? "checkmark.circle.fill" : "square.and.arrow.down"
+                            )
+                        }
+                        .disabled(isSaving)
+                    }
+                    if let fileURL {
+                        ShareLink(item: fileURL) {
+                            Label("Teilen", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                }
+                #endif
             }
             .alert("Hinweis", isPresented: Binding(
                 get: { saveError != nil },

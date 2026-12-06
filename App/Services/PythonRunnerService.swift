@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UIKit
 import WebKit
 
 struct PythonExecutionResult: Identifiable, Sendable {

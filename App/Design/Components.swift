@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#endif
 
 /// Ruhiger Hintergrund: im Dark Mode reines OLED-Schwarz (#000000) ohne Farbstich,
 /// im Hellmodus neutrales klares Papier (vollflächig auch hinter dem iPhone-Duo-Seitenstreifen).
@@ -130,17 +132,23 @@ struct ThinkingOrb: View {
 
 enum AppHaptics {
     static func light(enabled: Bool) {
+        #if os(iOS)
         guard enabled else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #endif
     }
 
     static func success(enabled: Bool) {
+        #if os(iOS)
         guard enabled else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
     }
 
     static func warning(enabled: Bool) {
+        #if os(iOS)
         guard enabled else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        #endif
     }
 }

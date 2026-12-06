@@ -139,9 +139,9 @@ struct PythonScratchpadView: View {
                 }
             }
             .navigationTitle("Python-Playground")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("Fertig") { dismiss() }
                         .fontWeight(.semibold)
                 }

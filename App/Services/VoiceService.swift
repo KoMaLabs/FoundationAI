@@ -185,9 +185,11 @@ final class VoiceService: NSObject {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 audioQueue.async { [weak self] in
                     do {
+                        #if os(iOS)
                         let audioSession = AVAudioSession.sharedInstance()
                         try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
                         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+                        #endif
 
                         let inputNode = engine.inputNode
                         let recordingFormat = inputNode.outputFormat(forBus: 0)
@@ -302,7 +304,9 @@ final class VoiceService: NSObject {
                 engine.stop()
                 engine.inputNode.removeTap(onBus: 0)
             }
+            #if os(iOS)
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            #endif
         }
     }
 
@@ -349,6 +353,7 @@ final class VoiceService: NSObject {
         let clean = ConversationMarkdownExporter.plainTextForSpeech(text)
         guard !clean.isEmpty else { return }
 
+        #if os(iOS)
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
@@ -356,6 +361,7 @@ final class VoiceService: NSObject {
         } catch {
             // AVSpeechSynthesizer trotzdem ausführen.
         }
+        #endif
 
         let utterance = AVSpeechUtterance(string: clean)
         utterance.voice = Self.resolveGermanVoice(preferredIdentifier: preferredVoiceIdentifier)

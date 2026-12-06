@@ -1,5 +1,9 @@
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 enum AppAppearance: String, CaseIterable, Identifiable {
     case system, light, dark
@@ -326,14 +330,21 @@ extension Color {
     }
 
     static func hexString(from color: Color) -> String {
-        let uiColor = UIColor(color)
         var r: CGFloat = 0
         var g: CGFloat = 0
         var b: CGFloat = 0
         var a: CGFloat = 0
+        #if os(iOS)
+        let uiColor = UIColor(color)
         guard uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) else {
             return "#3A66D6"
         }
+        #elseif os(macOS)
+        guard let nsColor = NSColor(color).usingColorSpace(.sRGB) else {
+            return "#3A66D6"
+        }
+        nsColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        #endif
         let ri = max(0, min(255, Int(round(r * 255))))
         let gi = max(0, min(255, Int(round(g * 255))))
         let bi = max(0, min(255, Int(round(b * 255))))

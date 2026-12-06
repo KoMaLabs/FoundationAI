@@ -88,15 +88,19 @@ struct ChatReferencePickerView: View {
                                 .foregroundStyle(theme.secondaryText)
                         }
                     }
+                    #if os(iOS)
                     .listStyle(.insetGrouped)
+                    #else
+                    .listStyle(.inset)
+                    #endif
                     .scrollContentBackground(.hidden)
                 }
             }
             .navigationTitle("Chats referenzieren")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavTitleIfSupported()
             .searchable(text: $searchQuery, prompt: "Chat suchen")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .platformLeading) {
                     if !selectedIDs.isEmpty {
                         Button("Alle lösen") {
                             selectedIDs.removeAll()
@@ -104,7 +108,7 @@ struct ChatReferencePickerView: View {
                         .foregroundStyle(theme.danger)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("Fertig") {
                         dismiss()
                     }

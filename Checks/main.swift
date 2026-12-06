@@ -476,6 +476,82 @@ check(
     "Metaphorischer Vorschlag wird abgelehnt"
 )
 
+// 19. LaTeX-Parser, Display-Math-Blöcke & Chat-Titel-Formatierung (v2.18)
+let mathMarkdown = """
+Hier ist die Mitternachtsformel:
+
+$$x_{1,2} = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$
+
+Und im Text gilt $E = mc^2$ sowie $\\pi \\approx 3.14$.
+"""
+let mathBlocks = MarkdownBlockParser.parse(mathMarkdown)
+check(mathBlocks.contains(where: { if case .mathBlock(let l) = $0 { return l.contains("\\frac") } else { return false } }), "MarkdownBlockParser erkennt $$...$$ als eigenen mathBlock")
+
+let bracketBlocks = MarkdownBlockParser.parse("Ergebnis:\n\\[\\int_0^1 x^2 \\, dx = \\frac{1}{3}\\]")
+check(bracketBlocks.contains(where: { if case .mathBlock(let l) = $0 { return l.contains("\\int") } else { return false } }), "MarkdownBlockParser erkennt \\[...\\] als mathBlock")
+
+let ast = LatexMathParser.parse("\\frac{a + b}{\\sqrt{c^2 + 1}}")
+if case .fraction(let num, let den) = ast {
+    check(LatexMathFormatter.renderUnicode(num) == "a + b", "LaTeX-Zähler korrekt geparst")
+    if case .sqrt = den {
+        check(true, "LaTeX-Nenner enthält echte Wurzel im AST")
+    } else {
+        check(false, "LaTeX-Nenner sollte Wurzel sein")
+    }
+} else {
+    check(false, "LaTeX-Bruch wurde nicht als .fraction geparst")
+}
+
+let formattedTitle1 = LatexMathFormatter.formatChatTitle("Löse $x^2 + 2x - 3 = 0$")
+check(formattedTitle1 == "Löse x² + 2x − 3 = 0", "Chat-Titel rendert LaTeX sauber: \(formattedTitle1)")
+let formattedTitle2 = LatexMathFormatter.formatChatTitle("Integral \\frac{1}{2} + \\sqrt{x}")
+check(formattedTitle2 == "Integral ½ + √x", "Chat-Titel wandelt auch nackte LaTeX-Makros um: \(formattedTitle2)")
+let currencyText = LatexMathFormatter.formatInlineForPlainText("Das kostet $10 bis $20 pro Ticket.")
+check(currencyText == "Das kostet $10 bis $20 pro Ticket.", "Währungsangaben mit $ werden nicht als LaTeX zerstört: \(currencyText)")
+
+// 20. Automatische Bilderstellungs-Erkennung (v2.18)
+let imgConcept1 = ImageGenerationIntentDetector.extractImageConcept(from: "Erstelle ein Bild von einem Fuchs im Schnee")
+check(imgConcept1 == "Fuchs im Schnee", "Bildwunsch wird automatisch erkannt & bereinigt: \(imgConcept1 ?? "nil")")
+let imgConcept2 = ImageGenerationIntentDetector.extractImageConcept(from: "Zeichne mir eine gemütliche Berghütte bei Nacht")
+check(imgConcept2 == "eine gemütliche Berghütte bei Nacht", "Zeichne-Wunsch wird erkannt: \(imgConcept2 ?? "nil")")
+let imgConcept3 = ImageGenerationIntentDetector.extractImageConcept(from: "Bild erstellen: Sonnenuntergang über Dresden")
+check(imgConcept3 == "Sonnenuntergang über Dresden", "Direkter Präfix 'Bild erstellen:' wird erkannt: \(imgConcept3 ?? "nil")")
+check(ImageGenerationIntentDetector.extractImageConcept(from: "Erstelle eine Grafik von meinem Stromverbrauch") == nil, "Stromverbrauch-Diagramm löst KEIN Image Playground aus")
+check(ImageGenerationIntentDetector.extractImageConcept(from: "Was siehst du auf diesem Bild?") == nil, "Bildanalyse löst KEINE Bilderstellung aus")
+check(ImageGenerationIntentDetector.extractImageConcept(from: "Schreib einen Python-Code für einen Plot") == nil, "Python-Plot-Wunsch löst KEINE Bilderstellung aus")
+
+// 21. Temporäre Chats (unsichtbar im Verlauf & in Cross-Chat-Suche) (v2.18)
+let tempConvo = ChatConversation(
+    title: ChatConversation.temporaryTitle,
+    messages: [ChatMessage(role: .user, text: "Geheimes Passwort Geheimcode999")],
+    isTemporary: true
+)
+let normalConvo = ChatConversation(
+    title: "Normaler Chat",
+    messages: [ChatMessage(role: .user, text: "Hallo Welt")]
+)
+let filteredHistory = ConversationFilter.filterAndSort([tempConvo, normalConvo], query: "")
+check(filteredHistory.count == 1 && filteredHistory.first?.id == normalConvo.id, "Temporäre Chats erscheinen nicht im gespeicherten Verlauf")
+let crossTempHits = CrossChatReferenceResolver.searchOtherChats(
+    query: "Geheimcode999",
+    excluding: normalConvo.id,
+    in: [tempConvo, normalConvo]
+)
+check(crossTempHits.isEmpty, "Temporäre Chats werden von der Cross-Chat-Suche ignoriert")
+
+// 22. Nachdenkmodus (Reasoning Mode) & Abwärtskompatibilität (v2.18)
+let legacyPrefsJSON = Data("{\"defaultPresetID\":\"general\",\"creativity\":\"balanced\",\"customInstructions\":\"\",\"hapticsEnabled\":true}".utf8)
+let decodedPrefs = try? JSONDecoder().decode(ChatPreferences.self, from: legacyPrefsJSON)
+check(decodedPrefs?.reasoningLevel == .off, "Alte preferences.json lädt sauber mit reasoningLevel == .off")
+let deepInstructions = InstructionComposer.compose(
+    project: nil,
+    presetID: "general",
+    globalCustomInstructions: "",
+    referencedChatsContext: nil,
+    reasoningLevel: .deep
+)
+check(deepInstructions.contains("Nachdenkmodus (Tief"), "Nachdenkmodus ergänzt klare Anweisung im System-Prompt")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

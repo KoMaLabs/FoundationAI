@@ -1,6 +1,5 @@
 import Charts
 import SwiftUI
-import UIKit
 
 /// Rendert native Apple SwiftUI Charts (100 % offline, gestochen scharf) inkl. „In Fotos sichern“ & Teilen.
 struct ChartCardView: View {
@@ -206,7 +205,13 @@ struct ChartCardView: View {
         let renderer = ImageRenderer(content: exportView)
         renderer.scale = 3.0
 
-        guard let uiImage = renderer.uiImage else {
+        #if os(iOS)
+        let renderedImage: PlatformImage? = renderer.uiImage
+        #elseif os(macOS)
+        let renderedImage: PlatformImage? = renderer.nsImage
+        #endif
+
+        guard let platformImage = renderedImage else {
             isSaving = false
             return
         }
@@ -214,7 +219,7 @@ struct ChartCardView: View {
         Task {
             do {
                 let att = try await MediaAttachmentService.shared.importImage(
-                    uiImage,
+                    platformImage,
                     displayName: "\(spec.title).png",
                     kind: .generatedImage
                 )

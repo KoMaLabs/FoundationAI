@@ -177,16 +177,20 @@ struct ProjectEditorView: View {
                         }
                     }
                 }
+                #if os(iOS)
                 .listStyle(.insetGrouped)
+                #else
+                .listStyle(.inset)
+                #endif
                 .scrollContentBackground(.hidden)
             }
             .navigationTitle(isEditing ? "Projekt bearbeiten" : "Neues Projekt")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavTitleIfSupported()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .platformLeading) {
                     Button("Abbrechen") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .platformTrailing) {
                     Button("Sichern") {
                         saveAndDismiss()
                     }

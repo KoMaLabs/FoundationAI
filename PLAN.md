@@ -2,13 +2,19 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.17 – Sachliche, konkrete Welcome-Vorschläge, randlose Tabellen & Python-AST-Schutz)
+## Übergabe (Stand 2026-12-06, Version 2.18 – Großes 7-Feature-Update: LaTeX, Rollende Screenshots, Nachdenkmodus, Auto-Bild, Temporäre Chats, Lokal-Label & Native macOS-App)
 
 **Wo wir stehen:**
-- **Version 2.17** ersetzt die überdrehten KI-Fantasiesprüche auf dem Startbildschirm durch ein stabiles, bodenständiges Hybrid-Konzept: sprachlich saubere tageszeit-/projektabhängige Überschriften, dauerhaft stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, ein sachlicher lokaler KI-Folgevorschlag bei niedriger Temperatur (`0.30` + Anti-Poesie-Filter) auf Slot 2 und ein rotierender Pool echter Alltags-Ideen.
-- **Versionen 2.8–2.16** brachten randlose Markdown-Tabellen ohne Freiplatz, Python-AST-Selbstheilung & `createChart`-Brücke, Timestamp-Leak-Schutz, dezente Zeit-Fußzeile (`06.12., 17:24`) + Lokal-Status, flaches Hell-/Dunkel-/Tinted-App-Icon, Tastatur-Fix, DWD-Wetter + Orts-Links, konzentrische Seitenleiste, freie Akzentfarbe, neue Einstellungen & kurze KI-Chat-Titel.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.17) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
-- **Sofort auf echtem iPhone / iPhone Duo installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
+- **Version 2.18** setzt alle 7 Punkte aus Konrads Feature-Liste in einem sauberen Durchgang um – getestet mit 127/127 Schnelltests sowie fehlerfreiem iOS- und nativem macOS-Build:
+  1. **Herkunftsanzeige „Lokal“ & „Lokal · Web“** unter jeder Antwort (`🔒 Lokal · …` bzw. `🔒 Lokal · 🌐 Web · …`).
+  2. **Nativer 100-%-Offline-LaTeX-Renderer** (`LatexMathParser`, `LatexMathFormatter`, `MathFormulaView`): echte gestapelte Brüche, Wurzeln, Potenzen/Indizes, Summen, Integrale, Matrizen & Klammern im Chat sowie saubere mathematische Formatierung in Chat-Titeln (auch rückwirkend für bestehende Chats!).
+  3. **Rollende Screenshots („Ganze Seite“)** über Apples `UIScreenshotServiceDelegate` (`RollingScreenshotService.swift`) + PDF-Export für den kompletten Chatverlauf auf iOS & macOS.
+  4. **Automatische Bilderstellung direkt aus dem Chat** (`ImageGenerationIntentDetector`): startet bei Bildwünschen (*„Erstelle ein Bild von …“*, *„Zeichne mir …“*) automatisch Apple Image Playground mit vorbefülltem Motiv – ohne Fehltrigger bei Diagrammen/Python/Bildanalyse.
+  5. **Temporäre Chats** (`isTemporary`): 1-Tipp-Start über das Auge-Symbol (`eye.slash`), niemals gespeichert, unsichtbar für Verlauf & Cross-Chat-Suche, beim Verlassen restlos inkl. Anhängen gelöscht.
+  6. **Nachdenkmodus (Reasoning Mode)** in 4 Stufen (*Aus / Leicht / Mittel / Tief*): nutzt nativ Apples iOS-/macOS-27-API `ContextOptions(reasoningLevel:)` + `capabilities.contains(.reasoning)` mit strukturiertem Fallback.
+  7. **Native macOS-App:** Universelles Multiplatform-Target (`iphoneos iphonesimulator macosx`), `PlatformBridge.swift`, eigene macOS-Sandbox-Entitlements (`Config/FoundationAI-macOS.entitlements`), natives `Settings`-Fenster (`⌘,`), `⌘N` / `⇧⌘N`-Tastaturkürzel & Mac-App-Icon.
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.18) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Sofort auf echtem iPhone, iPhone Duo, iPad & Apple-Silicon-MacBook installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
 
@@ -16,14 +22,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Herkunftsanzeige „Lokal“ & „Lokal · Web“ unter Antworten:** Neben dem Schloss-Symbol in der Antwort-Fußzeile (`App/Views/ChatView.swift`) das Wort `Lokal` ergänzen (`🔒 Lokal · 06.12., 17:24`) und bei aktiver Websuche sowohl `Lokal` als auch `Web` anzeigen (`🔒 Lokal · 🌐 Web · 06.12., 17:24`), damit immer sofort klar bleibt, dass das Modell selbst lokal auf dem Gerät läuft. (Konrad, 2026-12-06)
-2. **LaTeX-Formeldarstellung im Chat & in Chat-Titeln (essentiell):** Mathematische Formeln (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) im Chat sauber als echte Formeln rendern (ohne rohen LaTeX-Quelltext wie `\frac`, `\sqrt`, `^2`) und auch Chat-Titel in Seitenleiste & Kopfzeile sauber mathematisch formatieren (z. B. `x² + y² = r²`, `√`, `∫`, `π`). (Konrad, 2026-12-06)
-3. **Rollende Screenshots über den Chatverlauf:** Native iOS-Unterstützung über `UIScreenshotServiceDelegate` (`screenshotService(_:generatePDFRepresentationWithCompletion:)`) einbauen, damit beim normalen iPhone-Screenshot automatisch der Apple-Reiter **„Ganze Seite“** erscheint und der komplette Chatverlauf (inkl. Text, Tabellen, Formeln, Diagrammen & Bildern) als durchgehendes PDF gesichert/geteilt werden kann. (Konrad, 2026-12-06)
-4. **Automatische Bilderstellung direkt aus dem Chat:** Wenn der Nutzer im normalen Chat nach einem Bild fragt (z. B. *„Erstelle ein Bild von …“*, *„Zeichne mir …“*), automatisch die lokale Bilderstellung (`imagePlaygroundSheet`) mit dem erkannten Bildwunsch starten (statt erst manuell das `+`-Menü öffnen zu müssen) und das erzeugte Bild direkt im Chat ablegen. (Konrad, 2026-12-06)
-5. **Temporäre Chats:** Optionaler privater Einmal-Chat (klar erkennbar im Header & leeren Chat), der weder lokal in `conversations.json` gespeichert noch von der Chat-übergreifenden Suche (`SearchOtherChatsTool`) erfasst wird und beim Beenden oder Verlassen rückstandslos verschwindet. (Konrad, 2026-12-06)
-6. **Nachdenkmodus (Reasoning Mode) in mehreren Stufen:** Optional zuschaltbarer Nachdenkmodus für maximale Antwortqualität (wenn Zeit zweitrangig ist) mit Stufen *Aus / Leicht / Mittel / Tief*. Nutzt nativ Apples iOS-27-API `ContextOptions(reasoningLevel: .light / .moderate / .deep)` samt Prüfung über `SystemLanguageModel.default.capabilities.contains(.reasoning)` (plus transparenter Fallback/Hinweis, falls das lokale Modell auf einem Gerät einzelne Stufen noch nicht freigibt). (Konrad, 2026-12-06)
-7. **Native macOS-App:** Eigenständiges macOS-Erlebnis für Apple-Silicon-Macs (native macOS-App bzw. Multiplatform-Target mit geteiltem `Shared/`-Kern, lokalem `FoundationModels`, nativer Seitenleiste, Fenster-/Menüleiste und Mac-Tastaturkürzeln). (Konrad, 2026-12-06)
-8. **Praxistest auf Konrads & Max' iPhone Duo:** Aktuellen Stand auf beiden Geräten testen (u. a. bodenständige Start-Vorschläge, randlose Tabellen, Python-Plots inkl. AST-Selbstheilung, Zeit-Fußzeile sowie neue Features) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.18 auf echten Geräten prüfen (LaTeX-Formeln in Chat & Titeln, rollende „Ganze Seite“-Screenshots, automatische Bilderstellung über Image Playground, temporäre Chats, Nachdenkmodus-Fähigkeit am echten Gerät unter *System- & Modell-Details*, `🔒 Lokal · 🌐 Web`-Fußzeile & native macOS-App) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -33,6 +32,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.18** Alle 7 Wunsch-Features umgesetzt: `🔒 Lokal` / `🔒 Lokal · 🌐 Web`-Fußzeile, nativer 100-%-Offline-LaTeX-Renderer im Chat & in Chat-Titeln (`LatexMathParser`, `LatexMathFormatter`, `MathFormulaView`), native rollende „Ganze Seite“-Screenshots (`UIScreenshotServiceDelegate` + PDF-Export), automatische Bilderstellung per Chat-Anfrage (`ImageGenerationIntentDetector` → `imagePlaygroundSheet`), temporäre Chats (`isTemporary`), mehrstufiger Nachdenkmodus (nativ iOS/macOS 27 `ContextOptions.ReasoningLevel` + strukturierter Fallback) und native macOS-App (Multiplatform-Target, `PlatformBridge`, Mac-Menüleiste & Sandbox-Entitlements) (Konrad, 2026-12-06).
 - **2.17** Startbildschirm-Vorschläge sachlich & bodenständig umgebaut: sprachlich saubere Überschriften, stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, ein sachlicher On-Device-KI-Folgevorschlag (`temperature: 0.30` + Anti-Poesie-Filter) auf Slot 2 & rotierender Alltags-Pool (Konrad, 2026-12-06).
 - **2.16** Moderne randlose Markdown-Tabelle ohne Kästchen-Kopfzeile & ohne leeren Freiplatz rechts (`ViewThatFits` füllt volle Breite oder scrollt bei sehr breiten Tabellen) sowie Python-Best-Practice für flache Listen + sicherer Python-`ast`-Self-Heal gegen `ValueError: too many values to unpack` (Konrad, 2026-12-06).
 - **2.15** Eingebaute `createChart`-Brücke in `PythonRunnerService` (löst `NameError: createChart` dauerhaft per `matplotlib`), 3-fach geschützter Timestamp-Filter (kein `[Jetzt: …]` mehr im Chat), dezente Zeit-Fußzeile (`06.12., 17:24`) unter Antworten & ruhige Lokal-Bestätigung in der Seitenleiste (Konrad, 2026-12-06).

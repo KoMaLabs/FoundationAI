@@ -1,6 +1,10 @@
 import Foundation
-import UIKit
 import UserNotifications
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// Ermöglicht das Fertigrechnen von Antworten im Hintergrund (~25–30 s per iOS Background Task)
 /// und blendet bei Fertigstellung im Hintergrund ein kurzes, stummes Banner ein, das sich selbst wieder löscht.
@@ -10,7 +14,9 @@ final class BackgroundCompletionService: NSObject {
 
     private static let notificationID = "foundationai.reply.ready"
 
+    #if os(iOS)
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    #endif
     private var autoClearTask: Task<Void, Never>?
 
     private override init() {
@@ -18,9 +24,10 @@ final class BackgroundCompletionService: NSObject {
         UNUserNotificationCenter.current().delegate = self
     }
 
-    // MARK: - Hintergrund-Zeitfenster (beginBackgroundTask)
+    // MARK: - Hintergrund-Zeitfenster (beginBackgroundTask auf iOS; macOS läuft ohnehin weiter)
 
     func beginBackgroundProtection(label: String, onExpiring: @escaping @MainActor () -> Void) {
+        #if os(iOS)
         endBackgroundProtection()
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: label) { [weak self] in
             Task { @MainActor [weak self] in
@@ -28,12 +35,15 @@ final class BackgroundCompletionService: NSObject {
                 self?.endBackgroundProtection()
             }
         }
+        #endif
     }
 
     func endBackgroundProtection() {
+        #if os(iOS)
         guard backgroundTaskID != .invalid else { return }
         UIApplication.shared.endBackgroundTask(backgroundTaskID)
         backgroundTaskID = .invalid
+        #endif
     }
 
     // MARK: - Sanfter, stummer & selbst-aufräumender Fertig-Hinweis
@@ -42,8 +52,12 @@ final class BackgroundCompletionService: NSObject {
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral:
+        case .authorized, .provisional:
             return true
+        #if os(iOS)
+        case .ephemeral:
+            return true
+        #endif
         case .notDetermined:
             do {
                 // Nur visuelle Banner (kein Ton, kein rotes Badge!)
@@ -59,16 +73,32 @@ final class BackgroundCompletionService: NSObject {
     /// Zeigt NUR dann einen kurzen, stummen Hinweis oben am Bildschirmrand, wenn die App gerade im Hintergrund ist,
     /// und räumt ihn nach wenigen Sekunden selbstständig wieder aus der Mitteilungszentrale auf.
     func notifyReplyReadyIfInBackground(chatTitle: String, replyText: String) async {
-        guard UIApplication.shared.applicationState != .active else {
+        #if os(iOS)
+        let isActive = UIApplication.shared.applicationState == .active
+        #elseif os(macOS)
+        let isActive = NSApp.isActive
+        #else
+        let isActive = true
+        #endif
+        guard !isActive else {
             clearDeliveredNotifications()
             return
         }
 
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized
-                || settings.authorizationStatus == .provisional
-                || settings.authorizationStatus == .ephemeral else {
+        let isAuthorized: Bool
+        switch settings.authorizationStatus {
+        case .authorized, .provisional:
+            isAuthorized = true
+        #if os(iOS)
+        case .ephemeral:
+            isAuthorized = true
+        #endif
+        default:
+            isAuthorized = false
+        }
+        guard isAuthorized else {
             return
         }
 

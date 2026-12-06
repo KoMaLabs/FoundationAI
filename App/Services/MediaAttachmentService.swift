@@ -1,8 +1,12 @@
 import Foundation
 import PDFKit
 import Photos
-import UIKit
 import Vision
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 enum MediaAttachmentError: LocalizedError {
     case unreadableImage
@@ -43,11 +47,11 @@ final class MediaAttachmentService: Sendable {
         attachmentsDirectory.appendingPathComponent(storedFileName)
     }
 
-    func loadImage(named storedFileName: String?) -> UIImage? {
+    func loadImage(named storedFileName: String?) -> PlatformImage? {
         guard let storedFileName else { return nil }
         let url = fileURL(for: storedFileName)
         guard let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        return PlatformImage(data: data)
     }
 
     func removeStoredFile(named storedFileName: String?) {
@@ -62,19 +66,19 @@ final class MediaAttachmentService: Sendable {
         displayName: String = "Foto.jpg",
         kind: AttachmentKind = .image
     ) async throws -> ChatAttachment {
-        guard let rawImage = UIImage(data: data) else {
+        guard let rawImage = PlatformImage(data: data) else {
             throw MediaAttachmentError.unreadableImage
         }
         return try await importImage(rawImage, displayName: displayName, kind: kind)
     }
 
     func importImage(
-        _ image: UIImage,
+        _ image: PlatformImage,
         displayName: String = "Foto.jpg",
         kind: AttachmentKind = .image
     ) async throws -> ChatAttachment {
         let normalized = Self.downscaleIfNeeded(image, maxDimension: 1600)
-        guard let jpegData = normalized.jpegData(compressionQuality: 0.86) else {
+        guard let jpegData = normalized.platformJPEGData(compressionQuality: 0.86) else {
             throw MediaAttachmentError.unreadableImage
         }
 
@@ -166,10 +170,15 @@ final class MediaAttachmentService: Sendable {
     // MARK: - Bild herunterladen / in Fotos sichern
 
     func saveImageToPhotos(storedFileName: String) async throws {
-        guard let image = loadImage(named: storedFileName) else {
+        let sourceURL = fileURL(for: storedFileName)
+        guard FileManager.default.fileExists(atPath: sourceURL.path) else {
             throw MediaAttachmentError.unreadableImage
         }
 
+        #if os(iOS)
+        guard let image = loadImage(named: storedFileName) else {
+            throw MediaAttachmentError.unreadableImage
+        }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             throw MediaAttachmentError.photoLibraryDenied
@@ -188,24 +197,57 @@ final class MediaAttachmentService: Sendable {
                 }
             }
         }
+        #elseif os(macOS)
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        if status == .authorized || status == .limited {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                PHPhotoLibrary.shared().performChanges({
+                    PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: sourceURL)
+                }) { success, error in
+                    if success {
+                        continuation.resume()
+                    } else {
+                        continuation.resume(
+                            throwing: MediaAttachmentError.saveFailed(error?.localizedDescription ?? "Unbekannter Fehler")
+                        )
+                    }
+                }
+            }
+        } else {
+            throw MediaAttachmentError.photoLibraryDenied
+        }
+        #endif
     }
 
     // MARK: - Helfer
 
-    private static func downscaleIfNeeded(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+    private static func downscaleIfNeeded(_ image: PlatformImage, maxDimension: CGFloat) -> PlatformImage {
         let size = image.size
         let longest = max(size.width, size.height)
         guard longest > maxDimension, longest > 0 else { return image }
         let scale = maxDimension / longest
         let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
+        #if os(iOS)
         let renderer = UIGraphicsImageRenderer(size: targetSize)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
+        #elseif os(macOS)
+        let newImage = NSImage(size: targetSize)
+        newImage.lockFocus()
+        image.draw(
+            in: CGRect(origin: .zero, size: targetSize),
+            from: CGRect(origin: .zero, size: size),
+            operation: .copy,
+            fraction: 1.0
+        )
+        newImage.unlockFocus()
+        return newImage
+        #endif
     }
 
-    private static func recognizeText(in image: UIImage) async -> String? {
-        guard let cgImage = image.cgImage else { return nil }
+    private static func recognizeText(in image: PlatformImage) async -> String? {
+        guard let cgImage = image.platformCGImage else { return nil }
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()

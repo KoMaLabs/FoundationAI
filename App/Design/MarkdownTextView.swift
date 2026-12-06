@@ -1,12 +1,12 @@
 import SwiftUI
-import UIKit
 
-/// Rendert KI-Antworten strukturiert als Überschriften, Absätze, Listen und Codeblöcke.
+/// Rendert KI-Antworten strukturiert als Überschriften, Absätze, Listen, LaTeX-Formeln, Tabellen und Codeblöcke.
 /// Python-Codeblöcke lassen sich direkt im Chat bearbeiten und per „▶ Ausführen“ inkl. Text- & Grafikausgabe starten!
 struct MarkdownTextView: View {
     @Environment(\.theme) private var theme
     let text: String
     let hapticsEnabled: Bool
+    var isExportMode: Bool = false
     var onFixPythonError: ((String, String) -> Void)?
     var onSavedToast: ((String) -> Void)?
 
@@ -80,7 +80,10 @@ struct MarkdownTextView: View {
             )
 
         case .table(let headers, let rows):
-            MarkdownTableCard(headers: headers, rows: rows)
+            MarkdownTableCard(headers: headers, rows: rows, isExportMode: isExportMode)
+
+        case .mathBlock(let latex):
+            MathBlockCard(latex: latex, hapticsEnabled: hapticsEnabled, isExportMode: isExportMode)
         }
     }
 
@@ -93,13 +96,14 @@ struct MarkdownTextView: View {
     }
 
     private func inlineMarkdown(_ raw: String) -> Text {
+        let withMath = LatexMathFormatter.formatInlineForPlainText(raw)
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
         )
-        if let attributed = try? AttributedString(markdown: raw, options: options) {
+        if let attributed = try? AttributedString(markdown: withMath, options: options) {
             return Text(attributed)
         }
-        return Text(raw)
+        return Text(withMath)
     }
 }
 
@@ -176,7 +180,7 @@ private struct CodeBlockCard: View {
                 }
 
                 Button {
-                    UIPasteboard.general.string = activeCode
+                    PlatformPasteboard.copy(activeCode)
                     AppHaptics.success(enabled: hapticsEnabled)
                     withAnimation(.easeInOut(duration: 0.2)) {
                         copied = true
@@ -322,9 +326,9 @@ struct PythonOutputPanel: View {
 
             if !result.imageDataList.isEmpty {
                 ForEach(Array(result.imageDataList.enumerated()), id: \.offset) { idx, data in
-                    if let uiImage = UIImage(data: data) {
+                    if let platformImage = PlatformImage(data: data) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Image(uiImage: uiImage)
+                            Image(platformImage: platformImage)
                                 .resizable()
                                 .scaledToFit()
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -334,7 +338,7 @@ struct PythonOutputPanel: View {
                                 )
 
                             Button {
-                                savePlotToPhotos(uiImage, index: idx)
+                                savePlotToPhotos(platformImage, index: idx)
                             } label: {
                                 Label(
                                     savedIndices.contains(idx) ? "In Fotos gesichert" : "Grafik in Fotos sichern",
@@ -383,7 +387,7 @@ struct PythonOutputPanel: View {
         .padding(12)
     }
 
-    private func savePlotToPhotos(_ image: UIImage, index: Int) {
+    private func savePlotToPhotos(_ image: PlatformImage, index: Int) {
         Task {
             do {
                 let att = try await MediaAttachmentService.shared.importImage(
@@ -413,12 +417,19 @@ private struct MarkdownTableCard: View {
     @Environment(\.theme) private var theme
     let headers: [String]
     let rows: [[String]]
+    var isExportMode: Bool = false
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            tableGrid(expandToFullWidth: true)
-            ScrollView(.horizontal, showsIndicators: false) {
-                tableGrid(expandToFullWidth: false)
+        Group {
+            if isExportMode {
+                tableGrid(expandToFullWidth: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    tableGrid(expandToFullWidth: true)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        tableGrid(expandToFullWidth: false)
+                    }
+                }
             }
         }
         .background(theme.card)
@@ -476,12 +487,13 @@ private struct MarkdownTableCard: View {
     }
 
     private func inlineCellText(_ raw: String) -> Text {
+        let withMath = LatexMathFormatter.formatInlineForPlainText(raw)
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
         )
-        if let attributed = try? AttributedString(markdown: raw, options: options) {
+        if let attributed = try? AttributedString(markdown: withMath, options: options) {
             return Text(attributed)
         }
-        return Text(raw)
+        return Text(withMath)
     }
 }

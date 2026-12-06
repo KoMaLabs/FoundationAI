@@ -780,8 +780,11 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
     public var messages: [ChatMessage]
     public var isPinned: Bool
     public var didAutoRename: Bool
+    /// Temporärer Chat: wird niemals auf der Festplatte gespeichert, erscheint nicht im Verlauf und nicht in der Cross-Chat-Suche.
+    public var isTemporary: Bool
 
     public static let defaultTitle = "Neuer Chat"
+    public static let temporaryTitle = "Temporärer Chat"
 
     public init(
         id: UUID = UUID(),
@@ -793,7 +796,8 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
         updatedAt: Date = Date(),
         messages: [ChatMessage] = [],
         isPinned: Bool = false,
-        didAutoRename: Bool = false
+        didAutoRename: Bool = false,
+        isTemporary: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -805,6 +809,7 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
         self.messages = messages
         self.isPinned = isPinned
         self.didAutoRename = didAutoRename
+        self.isTemporary = isTemporary
     }
 
     enum CodingKeys: String, CodingKey {
@@ -823,6 +828,7 @@ public struct ChatConversation: Identifiable, Codable, Sendable, Equatable {
         messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         didAutoRename = try c.decodeIfPresent(Bool.self, forKey: .didAutoRename) ?? false
+        isTemporary = false
     }
 
     public var previewText: String {
@@ -1134,9 +1140,64 @@ public enum CreativityMode: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
+public enum ReasoningLevelPreference: String, Codable, CaseIterable, Identifiable, Sendable {
+    case off
+    case light
+    case moderate
+    case deep
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .off: "Aus"
+        case .light: "Leicht"
+        case .moderate: "Mittel"
+        case .deep: "Tief"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .off: "Direkte, schnelle Antwort ohne extra Nachdenk-Runde"
+        case .light: "Kurzer Qualitäts-Check für klarere Zwischenschritte"
+        case .moderate: "Gründliches schrittweises Durchdenken bei kniffligen Fragen"
+        case .deep: "Maximale Sorgfalt & Gegenprüfung, wenn Zeit zweitrangig ist"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .off: "brain"
+        case .light: "brain.head.profile"
+        case .moderate: "brain.head.profile.fill"
+        case .deep: "sparkles.rectangle.stack.fill"
+        }
+    }
+
+    public var isEnabled: Bool {
+        self != .off
+    }
+
+    /// Zusätzliche strukturierte Anweisung als Ergänzung bzw. Fallback auf Geräten ohne natives iOS-27-Reasoning.
+    public var structuredPromptGuidance: String? {
+        switch self {
+        case .off:
+            return nil
+        case .light:
+            return "Nachdenkmodus (Leicht): Prüfe Fakten, Rechenschritte und Logik kurz vor deiner Antwort, damit keine Flüchtigkeitsfehler passieren."
+        case .moderate:
+            return "Nachdenkmodus (Mittel): Zerlege die Aufgabe systematisch in klare Teilschritte, rechne bzw. begründe jeden Schritt sauber nach und gib am Ende ein klar hervorgehobenes Ergebnis."
+        case .deep:
+            return "Nachdenkmodus (Tief – höchste Sorgfalt): Nimm dir Zeit für eine besonders gründliche, mehrstufige Analyse. Prüfe Randfälle, Alternativen und Rechenschritte doppelt, korrigiere mögliche Denkfehler selbstständig und liefere die präziseste, bestmögliche Antwort."
+        }
+    }
+}
+
 public struct ChatPreferences: Codable, Sendable, Equatable {
     public var defaultPresetID: String
     public var creativity: CreativityMode
+    public var reasoningLevel: ReasoningLevelPreference
     public var customInstructions: String
     public var hapticsEnabled: Bool
     public var autoSpeakVoiceReplies: Bool
@@ -1147,6 +1208,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     public init(
         defaultPresetID: String = AssistantPreset.general.id,
         creativity: CreativityMode = .balanced,
+        reasoningLevel: ReasoningLevelPreference = .off,
         customInstructions: String = "",
         hapticsEnabled: Bool = true,
         autoSpeakVoiceReplies: Bool = false,
@@ -1156,6 +1218,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     ) {
         self.defaultPresetID = defaultPresetID
         self.creativity = creativity
+        self.reasoningLevel = reasoningLevel
         self.customInstructions = customInstructions
         self.hapticsEnabled = hapticsEnabled
         self.autoSpeakVoiceReplies = autoSpeakVoiceReplies
@@ -1165,13 +1228,14 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode, selectedVoiceIdentifier, notifyOnBackgroundCompletion
+        case defaultPresetID, creativity, reasoningLevel, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode, selectedVoiceIdentifier, notifyOnBackgroundCompletion
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         defaultPresetID = try c.decodeIfPresent(String.self, forKey: .defaultPresetID) ?? AssistantPreset.general.id
         creativity = try c.decodeIfPresent(CreativityMode.self, forKey: .creativity) ?? .balanced
+        reasoningLevel = try c.decodeIfPresent(ReasoningLevelPreference.self, forKey: .reasoningLevel) ?? .off
         customInstructions = try c.decodeIfPresent(String.self, forKey: .customInstructions) ?? ""
         hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
         autoSpeakVoiceReplies = try c.decodeIfPresent(Bool.self, forKey: .autoSpeakVoiceReplies) ?? false
@@ -1212,7 +1276,8 @@ public enum InstructionComposer {
         hasChatSearchTool: Bool = false,
         hasWebSearchTool: Bool = false,
         hasChartTool: Bool = false,
-        currentDateDescription: String? = nil
+        currentDateDescription: String? = nil,
+        reasoningLevel: ReasoningLevelPreference = .off
     ) -> String {
         var sections: [String] = []
 
@@ -1287,7 +1352,7 @@ public enum InstructionComposer {
         }
 
         var toolHints: [String] = []
-        toolHints.append("Formatierung: Nutze für Daten immer das deutsche Format (z. B. 06.12.2026 oder So., 06.12.), niemals YYYY-MM-DD. Wenn sich Werte gut vergleichen lassen (z. B. Wettervorhersage über mehrere Tage, Zeitpläne, Vergleiche, Kosten), stelle sie übersichtlich als Markdown-Tabelle (`| Tag | Tiefst | Höchst | Wetter |`) dar.")
+        toolHints.append("Formatierung: Nutze für Daten immer das deutsche Format (z. B. 06.12.2026 oder So., 06.12.), niemals YYYY-MM-DD. Wenn sich Werte gut vergleichen lassen (z. B. Wettervorhersage über mehrere Tage, Zeitpläne, Vergleiche, Kosten), stelle sie übersichtlich als Markdown-Tabelle (`| Tag | Tiefst | Höchst | Wetter |`) dar. Für mathematische Formeln nutze sauberes LaTeX (`$...$` im Fließtext, `$$...$$` für abgesetzte Formeln).")
         if hasChartTool {
             toolHints.append("Nutze das direkte App-Werkzeug `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Zählerstände, Ausgaben, Messwerte) als Grafik sehen möchte – rufe es als Werkzeug auf und schreibe es NICHT als Python-Codeblock. Wähle bei Verläufen über Daten standardmäßig `kind: \"line\"`, bei Zählerständen/Beständen unbedingt `valueMode: \"cumulative\"` (oder `\"level\"` bei Temperatur/Gewicht/Kontostand) und nutze immer deutsches Datumsformat (z. B. 05.12.2026).")
         }
@@ -1300,6 +1365,10 @@ public enum InstructionComposer {
         }
         if !toolHints.isEmpty {
             sections.append("Verfügbare Werkzeuge & Fähigkeiten:\n- " + toolHints.joined(separator: "\n- "))
+        }
+
+        if let reasoningGuidance = reasoningLevel.structuredPromptGuidance {
+            sections.append(reasoningGuidance)
         }
 
         return sections.joined(separator: "\n\n")
@@ -1360,7 +1429,7 @@ public enum CrossChatReferenceResolver {
         var blocks: [String] = []
         var total = 0
 
-        for convo in conversations {
+        for convo in conversations where !convo.isTemporary {
             let valid = convo.messages.filter { !$0.isError && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             guard !valid.isEmpty else { continue }
 
@@ -1400,7 +1469,7 @@ public enum CrossChatReferenceResolver {
         limit: Int = 3
     ) -> [CrossChatHit] {
         let terms = tokenize(query)
-        let candidates = allConversations.filter { $0.id != currentConversationID && !$0.messages.isEmpty }
+        let candidates = allConversations.filter { !$0.isTemporary && $0.id != currentConversationID && !$0.messages.isEmpty }
         guard !candidates.isEmpty else { return [] }
 
         var scored: [CrossChatHit] = []
@@ -1628,8 +1697,11 @@ public enum ConversationTitleBuilder {
             }
         }
 
-        // Ersten Buchstaben sauber groß schreiben.
-        if let first = text.first {
+        // LaTeX-Ausdrücke im Titel sofort in lesbare Mathe-Typografie umwandeln (z. B. $x^2$ -> x²)
+        text = LatexMathFormatter.formatChatTitle(text)
+
+        // Ersten Buchstaben sauber groß schreiben (ohne Mathe-Variablen wie x² zu zerstören).
+        if let first = text.first, first.isLetter, !LatexMathFormatter.startsWithFormula(text) {
             text = String(first).uppercased() + text.dropFirst()
         }
 
@@ -1651,15 +1723,22 @@ public enum ConversationTitleBuilder {
             }
         }
 
-        // Emojis & störende Sonderzeichen entfernen
+        // LaTeX im KI-Titel sauber in Unicode-Mathematik umwandeln
+        text = LatexMathFormatter.formatChatTitle(text)
+
+        // Emojis entfernen, aber mathematische Zeichen (√, ∫, ∑, ≤, ≥, ≠, ∞, π, ², ³) behalten
         text = String(text.unicodeScalars.filter { scalar in
-            !(scalar.properties.isEmojiPresentation || scalar.properties.generalCategory == .otherSymbol)
+            if scalar.properties.isEmojiPresentation { return false }
+            if scalar.properties.generalCategory == .otherSymbol {
+                return LatexMathFormatter.isProtectedMathScalar(scalar)
+            }
+            return true
         })
 
         text = text
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")
-            .trimmingCharacters(in: CharacterSet(charactersIn: " \"„“”'‚‘`´*#•-–—.:;!?()[]"))
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \"„“”'‚‘`´*#•-–—.:;!?"))
 
         guard text.count >= 2 else { return nil }
 
@@ -1670,7 +1749,7 @@ public enum ConversationTitleBuilder {
             return nil
         }
 
-        if let first = text.first {
+        if let first = text.first, first.isLetter, !LatexMathFormatter.startsWithFormula(text) {
             text = String(first).uppercased() + text.dropFirst()
         }
 
@@ -2103,11 +2182,15 @@ public enum ConversationFilter {
     public static func filterAndSort(
         _ conversations: [ChatConversation],
         query: String,
-        projectID: UUID? = nil
+        projectID: UUID? = nil,
+        includeTemporary: Bool = false
     ) -> [ChatConversation] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         let filtered = conversations.filter { convo in
+            if !includeTemporary && convo.isTemporary {
+                return false
+            }
             if let projectID, convo.projectID != projectID {
                 return false
             }
@@ -2211,6 +2294,7 @@ public enum ConversationMarkdownExporter {
         for token in tokens {
             result = result.replacingOccurrences(of: token, with: "")
         }
+        result = LatexMathFormatter.formatInlineForPlainText(result)
         return result
             .replacingOccurrences(of: "\n\n", with: ". ")
             .replacingOccurrences(of: "\n", with: " ")
@@ -2590,6 +2674,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case numberedList([(Int, String)])
     case codeBlock(language: String?, code: String)
     case table(headers: [String], rows: [[String]])
+    case mathBlock(String)
 
     public static func == (lhs: MarkdownBlock, rhs: MarkdownBlock) -> Bool {
         switch (lhs, rhs) {
@@ -2606,6 +2691,8 @@ public enum MarkdownBlock: Equatable, Sendable {
             return lang1 == lang2 && c1 == c2
         case (.table(let h1, let r1), .table(let h2, let r2)):
             return h1 == h2 && r1 == r2
+        case (.mathBlock(let a), .mathBlock(let b)):
+            return a == b
         default:
             return false
         }
@@ -2624,12 +2711,15 @@ public enum MarkdownBlockParser {
         var inCodeBlock = false
         var codeLanguage: String?
         var codeLines: [String] = []
+        var inMathBlock = false
+        var mathClosingDelimiter = "$$"
+        var mathLines: [String] = []
 
         func flushParagraph() {
             if !paragraphBuffer.isEmpty {
                 let text = paragraphBuffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty {
-                    blocks.append(.paragraph(text))
+                    appendParagraphSplittingEmbeddedDisplayMath(text, into: &blocks)
                 }
                 paragraphBuffer.removeAll()
             }
@@ -2660,7 +2750,7 @@ public enum MarkdownBlockParser {
             let line = lines[index]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
 
-            if trimmed.hasPrefix("```") {
+            if trimmed.hasPrefix("```") && !inMathBlock {
                 if inCodeBlock {
                     blocks.append(.codeBlock(language: codeLanguage, code: codeLines.joined(separator: "\n")))
                     inCodeBlock = false
@@ -2678,6 +2768,57 @@ public enum MarkdownBlockParser {
 
             if inCodeBlock {
                 codeLines.append(line)
+                index += 1
+                continue
+            }
+
+            if inMathBlock {
+                if let closeRange = trimmed.range(of: mathClosingDelimiter) {
+                    let before = String(trimmed[..<closeRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    if !before.isEmpty { mathLines.append(before) }
+                    let latex = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !latex.isEmpty {
+                        blocks.append(.mathBlock(latex))
+                    }
+                    inMathBlock = false
+                    mathLines.removeAll()
+                    let after = String(trimmed[closeRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    if !after.isEmpty {
+                        paragraphBuffer.append(after)
+                    }
+                } else {
+                    mathLines.append(line)
+                }
+                index += 1
+                continue
+            }
+
+            // Abgesetzter LaTeX-Block auf einer Zeile: $$...$$ oder \[...\]
+            if let singleLineMath = parseSingleLineDisplayMath(trimmed) {
+                flushAllText()
+                blocks.append(.mathBlock(singleLineMath))
+                index += 1
+                continue
+            }
+
+            // Mehrzeiliger LaTeX-Block beginnt mit $$ oder \[
+            if trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[") {
+                flushAllText()
+                inMathBlock = true
+                let isDollar = trimmed.hasPrefix("$$")
+                mathClosingDelimiter = isDollar ? "$$" : "\\]"
+                let afterOpen = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                if !afterOpen.isEmpty {
+                    mathLines.append(afterOpen)
+                }
+                index += 1
+                continue
+            }
+
+            // Eigenständige Zeile mit komplexer Einzel-$-Formel (z. B. $\frac{a}{b}$ oder $\sum_{i=1}^n$)
+            if let promotedMath = parseStandaloneComplexInlineMath(trimmed) {
+                flushAllText()
+                blocks.append(.mathBlock(promotedMath))
                 index += 1
                 continue
             }
@@ -2747,11 +2888,108 @@ public enum MarkdownBlockParser {
 
         if inCodeBlock {
             blocks.append(.codeBlock(language: codeLanguage, code: codeLines.joined(separator: "\n")))
+        } else if inMathBlock {
+            let latex = mathLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !latex.isEmpty {
+                blocks.append(.mathBlock(latex))
+            }
         } else {
             flushAllText()
         }
 
         return blocks
+    }
+
+    private static func parseSingleLineDisplayMath(_ trimmed: String) -> String? {
+        if trimmed.hasPrefix("$$"), trimmed.hasSuffix("$$"), trimmed.count > 4 {
+            let inner = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+            if !inner.isEmpty && !inner.contains("$$") {
+                return inner
+            }
+        }
+        if trimmed.hasPrefix("\\["), trimmed.hasSuffix("\\]"), trimmed.count > 4 {
+            let inner = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+            if !inner.isEmpty && !inner.contains("\\]") {
+                return inner
+            }
+        }
+        return nil
+    }
+
+    private static func parseStandaloneComplexInlineMath(_ trimmed: String) -> String? {
+        let inner: String?
+        if trimmed.hasPrefix("$"), !trimmed.hasPrefix("$$"), trimmed.hasSuffix("$"), trimmed.count > 2 {
+            let candidate = String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+            inner = candidate.contains("$") ? nil : candidate
+        } else if trimmed.hasPrefix("\\("), trimmed.hasSuffix("\\)"), trimmed.count > 4 {
+            let candidate = String(trimmed.dropFirst(2).dropLast(2)).trimmingCharacters(in: .whitespaces)
+            inner = candidate.contains("\\)") ? nil : candidate
+        } else {
+            inner = nil
+        }
+
+        guard let math = inner, !math.isEmpty else { return nil }
+        let blockTriggers = ["\\frac", "\\dfrac", "\\tfrac", "\\sqrt", "\\sum", "\\int", "\\prod", "\\lim", "\\begin{", "\\binom"]
+        if blockTriggers.contains(where: math.contains) {
+            return math
+        }
+        return nil
+    }
+
+    private static func appendParagraphSplittingEmbeddedDisplayMath(_ text: String, into blocks: inout [MarkdownBlock]) {
+        guard text.contains("$$") || (text.contains("\\[") && text.contains("\\]")) else {
+            blocks.append(.paragraph(text))
+            return
+        }
+
+        var remaining = text
+        while !remaining.isEmpty {
+            let dollarStart = remaining.range(of: "$$")
+            let bracketStart = remaining.range(of: "\\[")
+
+            let chosenStart: Range<String.Index>?
+            let closingDelimiter: String
+            switch (dollarStart, bracketStart) {
+            case (let d?, let b?):
+                if d.lowerBound <= b.lowerBound {
+                    chosenStart = d
+                    closingDelimiter = "$$"
+                } else {
+                    chosenStart = b
+                    closingDelimiter = "\\]"
+                }
+            case (let d?, nil):
+                chosenStart = d
+                closingDelimiter = "$$"
+            case (nil, let b?):
+                chosenStart = b
+                closingDelimiter = "\\]"
+            case (nil, nil):
+                chosenStart = nil
+                closingDelimiter = ""
+            }
+
+            guard let openRange = chosenStart,
+                  let closeRange = remaining.range(of: closingDelimiter, range: openRange.upperBound..<remaining.endIndex) else {
+                let tail = remaining.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tail.isEmpty {
+                    blocks.append(.paragraph(tail))
+                }
+                break
+            }
+
+            let before = String(remaining[..<openRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !before.isEmpty {
+                blocks.append(.paragraph(before))
+            }
+
+            let math = String(remaining[openRange.upperBound..<closeRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !math.isEmpty {
+                blocks.append(.mathBlock(math))
+            }
+
+            remaining = String(remaining[closeRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     private static func parseTableRow(_ trimmed: String) -> [String]? {
@@ -2817,5 +3055,914 @@ public enum MarkdownBlockParser {
         }
         let content = String(trimmed[trimmed.index(after: afterPunct)...]).trimmingCharacters(in: .whitespaces)
         return content.isEmpty ? nil : (number, content)
+    }
+}
+
+// MARK: - Nativer LaTeX-Mathematik-Parser & -Formatierer (100 % offline, für Chat & Chat-Titel)
+
+public indirect enum LatexMathNode: Equatable, Sendable {
+    case sequence([LatexMathNode])
+    case text(String)
+    case variable(String)
+    case number(String)
+    case operatorSymbol(String)
+    case functionName(String)
+    case fraction(numerator: LatexMathNode, denominator: LatexMathNode)
+    case binomial(top: LatexMathNode, bottom: LatexMathNode)
+    case sqrt(index: LatexMathNode?, radicand: LatexMathNode)
+    case script(base: LatexMathNode, superscript: LatexMathNode?, subscriptNode: LatexMathNode?)
+    case bigOp(symbol: String, lower: LatexMathNode?, upper: LatexMathNode?)
+    case delimited(left: String, right: String, content: LatexMathNode)
+    case matrix(left: String, right: String, rows: [[LatexMathNode]])
+    case accent(kind: String, content: LatexMathNode)
+    case boxed(LatexMathNode)
+    case styled(style: String, content: LatexMathNode)
+    case space(Double)
+    case lineBreak
+}
+
+public enum LatexMathParser {
+    private static let symbolMap: [String: String] = [
+        // Griechische Kleinbuchstaben
+        "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ", "varepsilon": "ε",
+        "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "ϑ", "iota": "ι", "kappa": "κ",
+        "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ", "pi": "π", "varpi": "ϖ",
+        "rho": "ρ", "varrho": "ϱ", "sigma": "σ", "varsigma": "ς", "tau": "τ", "upsilon": "υ",
+        "phi": "ϕ", "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
+        // Griechische Großbuchstaben
+        "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π",
+        "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+        // Operatoren & Relationen
+        "cdot": "·", "times": "×", "div": "÷", "pm": "±", "mp": "∓", "ast": "∗", "star": "⋆",
+        "circ": "∘", "bullet": "•", "oplus": "⊕", "otimes": "⊗", "odot": "⊙",
+        "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠",
+        "approx": "≈", "equiv": "≡", "sim": "∼", "simeq": "≃", "cong": "≅", "propto": "∝",
+        "ll": "≪", "gg": "≫", "perp": "⊥", "parallel": "∥", "mid": "∣",
+        "subset": "⊂", "supset": "⊃", "subseteq": "⊆", "supseteq": "⊇",
+        "in": "∈", "notin": "∉", "ni": "∋", "cup": "∪", "cap": "∩", "setminus": "∖", "emptyset": "∅", "varnothing": "∅",
+        "forall": "∀", "exists": "∃", "nexists": "∄", "neg": "¬", "lnot": "¬", "land": "∧", "lor": "∨",
+        "implies": "⟹", "iff": "⟺", "to": "→", "rightarrow": "→", "leftarrow": "←",
+        "leftrightarrow": "↔", "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔",
+        "mapsto": "↦", "uparrow": "↑", "downarrow": "↓",
+        // Konstanten & Spezials
+        "infty": "∞", "partial": "∂", "nabla": "∇", "hbar": "ℏ", "ell": "ℓ", "Re": "ℜ", "Im": "ℑ",
+        "aleph": "ℵ", "wp": "℘", "angle": "∠", "triangle": "△", "degree": "°",
+        "dots": "…", "ldots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱",
+        "prime": "′", "dagger": "†", "ddagger": "‡", "checkmark": "✓",
+        // Begrenzer & Escapes
+        "{": "{", "}": "}", "%": "%", "$": "$", "&": "&", "#": "#", "_": "_",
+        "langle": "⟨", "rangle": "⟩", "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉",
+        "lvert": "|", "rvert": "|", "lVert": "‖", "rVert": "‖", "vert": "|", "Vert": "‖", "backslash": "\\"
+    ]
+
+    private static let functionNames: Set<String> = [
+        "sin", "cos", "tan", "cot", "sec", "csc",
+        "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+        "ln", "log", "exp", "det", "dim", "ker", "deg", "gcd", "lcm", "mod", "bmod", "pmod",
+        "arg", "max", "min", "sup", "inf", "Pr", "hom"
+    ]
+
+    private static let bigOpMap: [String: String] = [
+        "sum": "∑",
+        "prod": "∏",
+        "coprod": "∐",
+        "int": "∫",
+        "iint": "∬",
+        "iiint": "∭",
+        "oint": "∮",
+        "bigcup": "⋃",
+        "bigcap": "⋂",
+        "bigoplus": "⨁",
+        "bigotimes": "⨂",
+        "lim": "lim",
+        "limsup": "lim sup",
+        "liminf": "lim inf"
+    ]
+
+    private static let blackboardMap: [Character: String] = [
+        "N": "ℕ", "Z": "ℤ", "Q": "ℚ", "R": "ℝ", "C": "ℂ", "P": "ℙ", "E": "𝔼", "F": "𝔽", "H": "ℍ"
+    ]
+
+    public static func parse(_ latex: String) -> LatexMathNode {
+        var parser = StatefulParser(input: latex)
+        return parser.parseSequence(stopAt: nil)
+    }
+
+    private struct StatefulParser {
+        let chars: [Character]
+        var pos: Int = 0
+
+        init(input: String) {
+            self.chars = Array(input)
+        }
+
+        var isAtEnd: Bool { pos >= chars.count }
+        var current: Character? { pos < chars.count ? chars[pos] : nil }
+
+        mutating func skipWhitespace() {
+            while let ch = current, ch.isWhitespace {
+                pos += 1
+            }
+        }
+
+        mutating func peekCommand() -> String? {
+            guard current == "\\", pos + 1 < chars.count else { return nil }
+            let next = chars[pos + 1]
+            if next.isLetter {
+                var end = pos + 1
+                while end < chars.count, chars[end].isLetter {
+                    end += 1
+                }
+                return String(chars[(pos + 1)..<end])
+            }
+            return String(next)
+        }
+
+        mutating func consumeCommand() -> String {
+            guard current == "\\" else { return "" }
+            pos += 1
+            guard let first = current else { return "" }
+            if first.isLetter {
+                let start = pos
+                while let ch = current, ch.isLetter {
+                    pos += 1
+                }
+                return String(chars[start..<pos])
+            } else {
+                pos += 1
+                return String(first)
+            }
+        }
+
+        mutating func parseSequence(stopAt: Set<String>?) -> LatexMathNode {
+            var nodes: [LatexMathNode] = []
+
+            while !isAtEnd {
+                skipWhitespace()
+                guard let ch = current else { break }
+
+                if let stopAt {
+                    if stopAt.contains("}") && ch == "}" { break }
+                    if stopAt.contains("]") && ch == "]" { break }
+                    if stopAt.contains("&") && ch == "&" { break }
+                    if ch == "\\" {
+                        if let cmd = peekCommand() {
+                            if stopAt.contains("\\" + cmd) { break }
+                            if stopAt.contains("\\\\") && cmd == "\\" { break }
+                        }
+                    }
+                }
+
+                if ch == "}" {
+                    pos += 1
+                    continue
+                }
+
+                guard var atom = parseAtom() else {
+                    continue
+                }
+
+                // Anhängende Exponenten/Indizes (`^`, `_`, `'`) direkt an das vorherige Atom binden
+                atom = attachScripts(to: atom)
+                nodes.append(atom)
+            }
+
+            if nodes.count == 1 {
+                return nodes[0]
+            }
+            return .sequence(nodes)
+        }
+
+        mutating func attachScripts(to base: LatexMathNode) -> LatexMathNode {
+            var supNode: LatexMathNode?
+            var subNode: LatexMathNode?
+            var primeCount = 0
+
+            while true {
+                skipWhitespace()
+                guard let ch = current else { break }
+                if ch == "^" {
+                    pos += 1
+                    let arg = parseRequiredArgument()
+                    if let existing = supNode {
+                        supNode = .sequence([existing, arg])
+                    } else {
+                        supNode = arg
+                    }
+                } else if ch == "_" {
+                    pos += 1
+                    let arg = parseRequiredArgument()
+                    if let existing = subNode {
+                        subNode = .sequence([existing, arg])
+                    } else {
+                        subNode = arg
+                    }
+                } else if ch == "'" {
+                    pos += 1
+                    primeCount += 1
+                } else if ch == "\\" && peekCommand() == "limits" {
+                    _ = consumeCommand()
+                } else {
+                    break
+                }
+            }
+
+            if primeCount > 0 {
+                let primes = LatexMathNode.operatorSymbol(String(repeating: "′", count: primeCount))
+                if let existing = supNode {
+                    supNode = .sequence([primes, existing])
+                } else {
+                    supNode = primes
+                }
+            }
+
+            if supNode == nil && subNode == nil {
+                return base
+            }
+
+            if case .bigOp(let symbol, let existingLower, let existingUpper) = base {
+                return .bigOp(
+                    symbol: symbol,
+                    lower: subNode ?? existingLower,
+                    upper: supNode ?? existingUpper
+                )
+            }
+            return .script(base: base, superscript: supNode, subscriptNode: subNode)
+        }
+
+        mutating func parseRequiredArgument() -> LatexMathNode {
+            skipWhitespace()
+            guard let ch = current else { return .text("") }
+            if ch == "{" {
+                pos += 1
+                let inner = parseSequence(stopAt: ["}"])
+                if current == "}" { pos += 1 }
+                return inner
+            }
+            return parseAtom() ?? .text("")
+        }
+
+        mutating func parseOptionalBracketArgument() -> LatexMathNode? {
+            skipWhitespace()
+            guard current == "[" else { return nil }
+            pos += 1
+            let inner = parseSequence(stopAt: ["]"])
+            if current == "]" { pos += 1 }
+            return inner
+        }
+
+        mutating func parseRawBracedText() -> String {
+            skipWhitespace()
+            guard current == "{" else {
+                if let ch = current {
+                    pos += 1
+                    return String(ch)
+                }
+                return ""
+            }
+            pos += 1
+            var depth = 1
+            var result = ""
+            while let ch = current, depth > 0 {
+                pos += 1
+                if ch == "{" {
+                    depth += 1
+                    result.append(ch)
+                } else if ch == "}" {
+                    depth -= 1
+                    if depth > 0 { result.append(ch) }
+                } else {
+                    result.append(ch)
+                }
+            }
+            return result
+        }
+
+        mutating func parseDelimiterSymbol() -> String {
+            skipWhitespace()
+            guard let ch = current else { return "" }
+            if ch == "." {
+                pos += 1
+                return ""
+            }
+            if ch == "\\" {
+                let cmd = consumeCommand()
+                return symbolMap[cmd] ?? cmd
+            }
+            pos += 1
+            return String(ch)
+        }
+
+        mutating func parseAtom() -> LatexMathNode? {
+            skipWhitespace()
+            guard let ch = current else { return nil }
+
+            if ch == "{" {
+                pos += 1
+                let inner = parseSequence(stopAt: ["}"])
+                if current == "}" { pos += 1 }
+                return inner
+            }
+
+            if ch == "\\" {
+                let cmd = consumeCommand()
+                return parseCommand(cmd)
+            }
+
+            if ch.isNumber {
+                var num = ""
+                while let c = current, c.isNumber || (c == "." && pos + 1 < chars.count && chars[pos + 1].isNumber) {
+                    num.append(c)
+                    pos += 1
+                }
+                return .number(num)
+            }
+
+            if ch.isLetter {
+                pos += 1
+                return .variable(String(ch))
+            }
+
+            // Operatoren und Satzzeichen
+            pos += 1
+            switch ch {
+            case "-":
+                return .operatorSymbol("−")
+            case "+":
+                return .operatorSymbol("+")
+            case "=":
+                return .operatorSymbol("=")
+            case "<", ">":
+                return .operatorSymbol(String(ch))
+            case "*":
+                return .operatorSymbol("·")
+            default:
+                return .text(String(ch))
+            }
+        }
+
+        mutating func parseCommand(_ cmd: String) -> LatexMathNode? {
+            switch cmd {
+            case "frac", "dfrac", "tfrac", "cfrac":
+                let num = parseRequiredArgument()
+                let den = parseRequiredArgument()
+                return .fraction(numerator: num, denominator: den)
+
+            case "binom", "dbinom", "tbinom":
+                let top = parseRequiredArgument()
+                let bottom = parseRequiredArgument()
+                return .binomial(top: top, bottom: bottom)
+
+            case "sqrt":
+                let index = parseOptionalBracketArgument()
+                let radicand = parseRequiredArgument()
+                return .sqrt(index: index, radicand: radicand)
+
+            case "left":
+                let leftDelim = parseDelimiterSymbol()
+                let inner = parseSequence(stopAt: ["\\right"])
+                var rightDelim = ""
+                if current == "\\" && peekCommand() == "right" {
+                    _ = consumeCommand()
+                    rightDelim = parseDelimiterSymbol()
+                }
+                return .delimited(left: leftDelim, right: rightDelim, content: inner)
+
+            case "right":
+                _ = parseDelimiterSymbol()
+                return nil
+
+            case "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "displaystyle", "textstyle", "scriptstyle", "limits", "nolimits":
+                return nil
+
+            case "begin":
+                let envName = parseRawBracedText().trimmingCharacters(in: .whitespacesAndNewlines)
+                return parseEnvironment(envName)
+
+            case "text", "textrm", "mbox", "hbox", "operatorname":
+                let rawText = parseRawBracedText()
+                return .text(rawText)
+
+            case "mathrm":
+                let arg = parseRequiredArgument()
+                return .styled(style: "rm", content: arg)
+
+            case "mathbf", "boldsymbol", "bm":
+                let arg = parseRequiredArgument()
+                return .styled(style: "bf", content: arg)
+
+            case "mathit":
+                let arg = parseRequiredArgument()
+                return .styled(style: "it", content: arg)
+
+            case "mathbb":
+                let raw = parseRawBracedText()
+                let mapped = raw.map { blackboardMap[$0] ?? String($0) }.joined()
+                return .text(mapped)
+
+            case "mathcal":
+                let arg = parseRequiredArgument()
+                return .styled(style: "cal", content: arg)
+
+            case "boxed":
+                let arg = parseRequiredArgument()
+                return .boxed(arg)
+
+            case "vec", "bar", "overline", "hat", "widehat", "tilde", "widetilde", "dot", "ddot", "underline":
+                let arg = parseRequiredArgument()
+                return .accent(kind: cmd, content: arg)
+
+            case ",", ":", ";":
+                return .space(3)
+            case "quad":
+                return .space(10)
+            case "qquad":
+                return .space(18)
+            case "!":
+                return .space(0)
+            case " ":
+                return .space(4)
+            case "\\":
+                return .lineBreak
+
+            default:
+                if let bigSym = bigOpMap[cmd] {
+                    return .bigOp(symbol: bigSym, lower: nil, upper: nil)
+                }
+                if functionNames.contains(cmd) {
+                    return .functionName(cmd)
+                }
+                if let sym = symbolMap[cmd] {
+                    if ["=", "≤", "≥", "≠", "≈", "≡", "∼", "→", "←", "↔", "⇒", "⇐", "⇔", "⟹", "⟺", "+", "−", "±", "∓", "·", "×", "÷", "∈", "∉", "⊂", "⊆", "∪", "∩"].contains(sym) {
+                        return .operatorSymbol(sym)
+                    }
+                    return .text(sym)
+                }
+                return .text(cmd)
+            }
+        }
+
+        mutating func parseEnvironment(_ envName: String) -> LatexMathNode {
+            var rows: [[LatexMathNode]] = []
+            var currentRow: [LatexMathNode] = []
+
+            while !isAtEnd {
+                skipWhitespace()
+                if current == "\\" && peekCommand() == "end" {
+                    _ = consumeCommand()
+                    _ = parseRawBracedText()
+                    break
+                }
+
+                let cell = parseSequence(stopAt: ["&", "\\\\", "\\end"])
+                currentRow.append(cell)
+
+                skipWhitespace()
+                if current == "&" {
+                    pos += 1
+                    continue
+                }
+                if current == "\\" && peekCommand() == "\\" {
+                    _ = consumeCommand()
+                    // Optionales Abstandsargument wie \\[4pt] überspringen
+                    if current == "[" {
+                        _ = parseOptionalBracketArgument()
+                    }
+                    rows.append(currentRow)
+                    currentRow = []
+                    continue
+                }
+                if current == "\\" && peekCommand() == "end" {
+                    _ = consumeCommand()
+                    _ = parseRawBracedText()
+                    break
+                }
+                break
+            }
+
+            if !currentRow.isEmpty {
+                rows.append(currentRow)
+            }
+
+            let delimiters: (String, String)
+            switch envName {
+            case "pmatrix": delimiters = ("(", ")")
+            case "bmatrix": delimiters = ("[", "]")
+            case "Bmatrix": delimiters = ("{", "}")
+            case "vmatrix": delimiters = ("|", "|")
+            case "Vmatrix": delimiters = ("‖", "‖")
+            case "cases": delimiters = ("{", "")
+            default: delimiters = ("", "")
+            }
+
+            return .matrix(left: delimiters.0, right: delimiters.1, rows: rows)
+        }
+    }
+}
+
+/// Wandelt LaTeX-Formeln in saubere Unicode-Mathematik für Fließtext, Chat-Titel, Tabellen und Sprachausgabe um.
+public enum LatexMathFormatter {
+    private static let superscriptMap: [Character: Character] = [
+        "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+        "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾",
+        "n": "ⁿ", "i": "ⁱ", "x": "ˣ", "y": "ʸ", "t": "ᵗ", "k": "ᵏ", "m": "ᵐ", "a": "ᵃ", "b": "ᵇ", "c": "ᶜ"
+    ]
+
+    private static let subscriptMap: [Character: Character] = [
+        "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+        "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎",
+        "a": "ₐ", "e": "ₑ", "h": "ₕ", "i": "ᵢ", "j": "ⱼ", "k": "ₖ", "l": "ₗ", "m": "ₘ",
+        "n": "ₙ", "o": "ₒ", "p": "ₚ", "r": "ᵣ", "s": "ₛ", "t": "ₜ", "u": "ᵤ", "v": "ᵥ", "x": "ₓ"
+    ]
+
+    private static let vulgarFractions: [String: String] = [
+        "1/2": "½", "1/3": "⅓", "2/3": "⅔", "1/4": "¼", "3/4": "¾",
+        "1/5": "⅕", "2/5": "⅖", "3/5": "⅗", "4/5": "⅘", "1/6": "⅙", "5/6": "⅚",
+        "1/8": "⅛", "3/8": "⅜", "5/8": "⅝", "7/8": "⅞"
+    ]
+
+    public static func isProtectedMathScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let protected: Set<Unicode.Scalar> = ["√", "∫", "∑", "∏", "∞", "≤", "≥", "≠", "≈", "±", "×", "÷", "°", "π", "Δ", "Ω", "α", "β", "γ", "λ", "μ", "σ", "θ", "φ"]
+        return protected.contains(scalar)
+    }
+
+    public static func startsWithFormula(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= 2 else { return false }
+        let second = trimmed[trimmed.index(after: trimmed.startIndex)]
+        let formulaFollowers: Set<Character> = ["²", "³", "⁴", "⁰", "¹", "ⁿ", "₀", "₁", "₂", "ᵢ", "ₙ", "=", "+", "−", "·", "×", "(", "′"]
+        return formulaFollowers.contains(second)
+    }
+
+    /// Wandelt ein geparstes `LatexMathNode` in kompakten, schönen Unicode-Text um (für Fließtext & Chat-Titel).
+    public static func renderUnicode(_ node: LatexMathNode) -> String {
+        switch node {
+        case .sequence(let nodes):
+            var out = ""
+            for (i, child) in nodes.enumerated() {
+                let piece = renderUnicode(child)
+                if i > 0, case .operatorSymbol = child, !out.hasSuffix(" ") {
+                    out += " " + piece + " "
+                } else {
+                    out += piece
+                }
+            }
+            return collapseExtraSpaces(out)
+
+        case .text(let s), .variable(let s), .number(let s):
+            return s
+
+        case .operatorSymbol(let op):
+            return op
+
+        case .functionName(let name):
+            return name
+
+        case .fraction(let num, let den):
+            let n = renderUnicode(num)
+            let d = renderUnicode(den)
+            if let vulgar = vulgarFractions["\(n)/\(d)"] {
+                return vulgar
+            }
+            let nWrapped = needsParensInLinearFraction(n) ? "(\(n))" : n
+            let dWrapped = needsParensInLinearFraction(d) ? "(\(d))" : d
+            return "\(nWrapped)/\(dWrapped)"
+
+        case .binomial(let top, let bottom):
+            return "C(\(renderUnicode(top)), \(renderUnicode(bottom)))"
+
+        case .sqrt(let index, let radicand):
+            let rad = renderUnicode(radicand)
+            let prefix: String
+            if let index {
+                let idxStr = renderUnicode(index)
+                prefix = toSuperscript(idxStr) ?? "\(idxStr)"
+            } else {
+                prefix = ""
+            }
+            let body = rad.count <= 2 && !rad.contains(" ") ? rad : "(\(rad))"
+            return "\(prefix)√\(body)"
+
+        case .script(let base, let sup, let sub):
+            var result = renderUnicode(base)
+            if let sub {
+                let subStr = renderUnicode(sub)
+                if let mapped = toSubscript(subStr) {
+                    result += mapped
+                } else {
+                    result += "_(\(subStr))"
+                }
+            }
+            if let sup {
+                let supStr = renderUnicode(sup)
+                if let mapped = toSuperscript(supStr) {
+                    result += mapped
+                } else {
+                    result += "^(\(supStr))"
+                }
+            }
+            return result
+
+        case .bigOp(let symbol, let lower, let upper):
+            var out = symbol
+            if let lower {
+                let l = renderUnicode(lower)
+                out += toSubscript(l) ?? "(\(l))"
+            }
+            if let upper {
+                let u = renderUnicode(upper)
+                out += toSuperscript(u) ?? "^(\(u))"
+            }
+            return out
+
+        case .delimited(let left, let right, let content):
+            return "\(left)\(renderUnicode(content))\(right)"
+
+        case .matrix(let left, let right, let rows):
+            let renderedRows = rows.map { row in
+                row.map { renderUnicode($0) }.joined(separator: ", ")
+            }.joined(separator: "; ")
+            return "\(left)\(renderedRows)\(right)"
+
+        case .accent(let kind, let content):
+            let inner = renderUnicode(content)
+            switch kind {
+            case "vec": return inner + "\u{20D7}"
+            case "bar", "overline": return inner + "\u{0304}"
+            case "hat", "widehat": return inner + "\u{0302}"
+            case "tilde", "widetilde": return inner + "\u{0303}"
+            case "dot": return inner + "\u{0307}"
+            case "ddot": return inner + "\u{0308}"
+            default: return inner
+            }
+
+        case .boxed(let content):
+            return renderUnicode(content)
+
+        case .styled(_, let content):
+            return renderUnicode(content)
+
+        case .space(let width):
+            return width > 0 ? " " : ""
+
+        case .lineBreak:
+            return ", "
+        }
+    }
+
+    public static func renderLatexToUnicode(_ latex: String) -> String {
+        let node = LatexMathParser.parse(latex)
+        return renderUnicode(node).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Formatiert Fließtext mit eingebettetem LaTeX (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`) in lesbares Unicode-Mathe.
+    /// Schützt Währungsbeträge wie „10 $ bis 20 $“ vor versehentlicher Umwandlung.
+    public static func formatInlineForPlainText(_ input: String) -> String {
+        guard input.contains("$") || input.contains("\\") else { return input }
+        var result = input
+
+        // 1. Display-Delimiter $$...$$ und \[...\]
+        result = replaceDelimitedMath(in: result, open: "$$", close: "$$")
+        result = replaceDelimitedMath(in: result, open: "\\[", close: "\\]")
+        // 2. Inline-Delimiter \(...\) und $...$
+        result = replaceDelimitedMath(in: result, open: "\\(", close: "\\)")
+        result = replaceSingleDollarMath(in: result)
+        // 3. Rohe LaTeX-Makros, die ohne $ geschrieben wurden (z. B. in Chat-Titeln wie „\frac{1}{2}“ oder „\sqrt{2}“)
+        if result.contains("\\") {
+            result = replaceBareLatexMacros(in: result)
+        }
+        return result
+    }
+
+    /// Bereinigt Chat-Titel für Seitenleiste & Kopfzeile (inkl. bereits gespeicherter Titel mit LaTeX-Resten!).
+    public static func formatChatTitle(_ title: String) -> String {
+        let formatted = formatInlineForPlainText(title)
+        // Einfache nackte Potenzen in Mathe-Titeln wie „x^2“ oder „E=mc^2“ ebenfalls schön darstellen
+        return replaceSimpleCaretPowers(in: formatted)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func replaceDelimitedMath(in input: String, open: String, close: String) -> String {
+        guard input.contains(open) else { return input }
+        var out = ""
+        var cursor = input.startIndex
+        while let openRange = input.range(of: open, range: cursor..<input.endIndex),
+              let closeRange = input.range(of: close, range: openRange.upperBound..<input.endIndex) {
+            out += input[cursor..<openRange.lowerBound]
+            let latex = String(input[openRange.upperBound..<closeRange.lowerBound])
+            out += renderLatexToUnicode(latex)
+            cursor = closeRange.upperBound
+        }
+        out += input[cursor..<input.endIndex]
+        return out
+    }
+
+    private static func replaceSingleDollarMath(in input: String) -> String {
+        guard input.contains("$") else { return input }
+        let chars = Array(input)
+        var out = ""
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "$" && (i == 0 || chars[i - 1] != "\\") {
+                // Kein doppeltes $$ (wurde bereits behandelt) und kein führendes Leerzeichen direkt nach $
+                if i + 1 < chars.count && chars[i + 1] != "$" && !chars[i + 1].isWhitespace {
+                    var j = i + 1
+                    var foundClose: Int?
+                    while j < chars.count {
+                        if chars[j] == "\n" { break }
+                        if chars[j] == "$" && chars[j - 1] != "\\" && !chars[j - 1].isWhitespace {
+                            foundClose = j
+                            break
+                        }
+                        j += 1
+                    }
+                    if let closeIdx = foundClose {
+                        let inner = String(chars[(i + 1)..<closeIdx])
+                        if looksLikeMathExpression(inner) {
+                            out += renderLatexToUnicode(inner)
+                            i = closeIdx + 1
+                            continue
+                        }
+                    }
+                }
+            }
+            out.append(chars[i])
+            i += 1
+        }
+        return out
+    }
+
+    /// Verhindert, dass Währungspreise wie „$10 bis $20“ fälschlich als LaTeX-Formel interpretiert werden.
+    public static func looksLikeMathExpression(_ inner: String) -> Bool {
+        let trimmed = inner.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return false }
+        // Wenn es mit einer Ziffer beginnt und normale Wörter wie „bis“, „und“, „oder“ enthält → eher Preisangabe
+        if let first = trimmed.first, first.isNumber {
+            let lower = trimmed.lowercased()
+            if lower.contains(" bis ") || lower.contains(" und ") || lower.contains(" oder ") || lower.contains(" pro ") {
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func replaceBareLatexMacros(in input: String) -> String {
+        let pattern = #"\\(?:frac|dfrac|tfrac|sqrt|binom|sum|int|prod|lim|alpha|beta|gamma|delta|epsilon|theta|lambda|mu|pi|sigma|phi|psi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|cdot|times|div|pm|mp|leq|geq|neq|approx|equiv|infty|to|rightarrow|Rightarrow|Leftrightarrow|partial|nabla|mathbb|mathrm|mathbf|vec|bar|hat|overline)\b(?:\[[^\]]*\])?(?:\{[^{}]*\})*"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return input }
+        let nsRange = NSRange(input.startIndex..., in: input)
+        let matches = regex.matches(in: input, range: nsRange)
+        guard !matches.isEmpty else { return input }
+
+        var result = input
+        for match in matches.reversed() {
+            guard let swiftRange = Range(match.range, in: result) else { continue }
+            let snippet = String(result[swiftRange])
+            let rendered = renderLatexToUnicode(snippet)
+            result.replaceSubrange(swiftRange, with: rendered)
+        }
+        return result
+    }
+
+    private static func replaceSimpleCaretPowers(in input: String) -> String {
+        let pattern = #"([A-Za-z0-9\)])\^(\{?[0-9n+-]+\}?)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return input }
+        let nsRange = NSRange(input.startIndex..., in: input)
+        let matches = regex.matches(in: input, range: nsRange)
+        guard !matches.isEmpty else { return input }
+
+        var result = input
+        for match in matches.reversed() {
+            guard match.numberOfRanges >= 3,
+                  let fullRange = Range(match.range, in: result),
+                  let baseRange = Range(match.range(at: 1), in: result),
+                  let expRange = Range(match.range(at: 2), in: result) else { continue }
+            let base = String(result[baseRange])
+            let rawExp = String(result[expRange]).trimmingCharacters(in: CharacterSet(charactersIn: "{}"))
+            if let sup = toSuperscript(rawExp) {
+                result.replaceSubrange(fullRange, with: base + sup)
+            }
+        }
+        return result
+    }
+
+    private static func toSuperscript(_ text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        var out = ""
+        for ch in text {
+            guard let mapped = superscriptMap[ch] else { return nil }
+            out.append(mapped)
+        }
+        return out
+    }
+
+    private static func toSubscript(_ text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        var out = ""
+        for ch in text {
+            guard let mapped = subscriptMap[ch] else { return nil }
+            out.append(mapped)
+        }
+        return out
+    }
+
+    private static func needsParensInLinearFraction(_ text: String) -> Bool {
+        text.contains("+") || text.contains("−") || text.contains("-") || text.contains(" ")
+    }
+
+    private static func collapseExtraSpaces(_ s: String) -> String {
+        var out = s
+        while out.contains("  ") {
+            out = out.replacingOccurrences(of: "  ", with: " ")
+        }
+        return out.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+
+// MARK: - Automatische Bilderstellungs-Erkennung (startet Image Playground direkt aus dem Chat)
+
+public enum ImageGenerationIntentDetector {
+    /// Begriffe, die klar auf Diagramme, Python-Plots, Bild-Analyse oder Websuche statt Bilderstellung hindeuten.
+    private static let rejectCues: [String] = [
+        "diagramm", "grafik", "chart", "plot", "plotten", "matplotlib", "python", "code", "skript",
+        "tabelle", "stromverbrauch", "zählerstand", "zaehlerstand", "balken", "liniendiagramm",
+        "was siehst du", "dieses bild", "auf dem bild", "im bild", "aus dem bild",
+        "erklär", "beschreib", "analysier", "zusammenfass", "übersetz",
+        "google", "im internet", "such nach", "suche nach", "suche ein bild", "such mir ein bild"
+    ]
+
+    /// Erkennt direkte Wünsche zur Bilderstellung im normalen Chat (z. B. „Erstelle ein Bild von einem Fuchs im Schnee“,
+    /// „Zeichne mir eine Berghütte bei Nacht“, „Generiere ein Foto von …“) und liefert das bereinigte Bild-Motiv zurück.
+    public static func extractImageConcept(from prompt: String) -> String? {
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 6, trimmed.count <= 400 else { return nil }
+        let lower = trimmed.lowercased()
+
+        // Niemals auslösen bei Diagramm-, Python-, Analyse- oder Such-Anfragen
+        if rejectCues.contains(where: lower.contains) {
+            return nil
+        }
+
+        // 1. Expliziter Präfix wie „Bild erstellen: Sonnenuntergang“ oder „Bild: Katze im Weltraum“
+        let prefixPatterns: [String] = [
+            #"(?i)^(?:bitte\s+)?(?:bild\s+erstellen|bild\s+generieren|bild)\s*:\s*(.+)$"#,
+            // 2. „(Bitte / Kannst du mir) erstelle / generiere / mach / zaubere ein Bild / Foto / eine Illustration / ein Gemälde (von/über/mit) ...“
+            #"(?i)^(?:(?:kannst|könntest|würdest)\s+du\s+(?:mir\s+)?(?:bitte\s+)?(?:mal\s+)?|bitte\s+)?(?:erstell(?:e)?|generier(?:e)?|mach(?:e)?|entwirf|zauber(?:e)?)\s+(?:mir\s+)?(?:bitte\s+)?(?:mal\s+)?(?:ein|eine|einen)\s+(?:neues?\s+)?(?:bild|foto|illustration|zeichnung|gemälde|portrait|porträt|logo|wallpaper|hintergrundbild|comic|artwork)\b(?:\s*(?:von|über|mit|zu|für|als|:))?\s*(.*)$"#,
+            // 3. „Zeichne / Male / Illustriere (mir) ...“
+            #"(?i)^(?:(?:kannst|könntest|würdest)\s+du\s+(?:mir\s+)?(?:bitte\s+)?(?:mal\s+)?|bitte\s+)?(?:zeichn(?:e)?|mal(?:e)?|illustrier(?:e)?)\s+(?:mir\s+)?(?:bitte\s+)?(?:mal\s+)?(?:(?:ein|eine|einen)\s+(?:bild|foto|zeichnung|gemälde|skizze)\s+(?:von|über|mit)\s+)?(.+)$"#,
+            // 4. „Ich hätte gerne / ich möchte ein Bild von ...“
+            #"(?i)^ich\s+(?:hätte\s+gerne?|möchte(?:\s+gerne?)?|will|brauche)\s+(?:ein|eine)\s+(?:bild|foto|illustration|zeichnung|gemälde)\s+(?:von|über|mit)\s+(.+)$"#,
+            // 5. Englisch: „Create / Generate / Draw / Paint an image/picture/photo of ...“
+            #"(?i)^(?:please\s+)?(?:create|generate|make|draw|paint|render)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|drawing)\s+(?:of\s+)?(.+)$"#
+        ]
+
+        for pattern in prefixPatterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+                  match.numberOfRanges >= 2,
+                  let captureRange = Range(match.range(at: 1), in: trimmed) else {
+                continue
+            }
+
+            let rawConcept = String(trimmed[captureRange])
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\"„“'"))
+
+            // Leere Anfragen wie nur „Erstelle ein Bild“ → trotzdem mit leerem Konzept öffnen, damit Image Playground startet!
+            if rawConcept.isEmpty {
+                return ""
+            }
+
+            return cleanExtractedConcept(rawConcept)
+        }
+
+        return nil
+    }
+
+    private static func cleanExtractedConcept(_ raw: String) -> String {
+        var result = raw
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\"„“'"))
+
+        // Führendes „bitte“ am Ende entfernen („Fuchs im Schnee bitte“ -> „Fuchs im Schnee“)
+        let trailingFillers = [" bitte", " dankeschön", " danke"]
+        for suffix in trailingFillers {
+            if result.lowercased().hasSuffix(suffix) {
+                result = String(result.dropLast(suffix.count))
+                    .trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;"))
+            }
+        }
+
+        // Höfliches „einem / einer / einen“ am Anfang optional straffen, damit Image Playground das Motiv klar erfasst
+        let leadingArticles = ["einem ", "einer ", "einen "]
+        for article in leadingArticles {
+            if result.lowercased().hasPrefix(article), result.count > article.count + 3 {
+                result = String(result.dropFirst(article.count))
+                break
+            }
+        }
+
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

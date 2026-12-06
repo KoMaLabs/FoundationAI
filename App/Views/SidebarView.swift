@@ -11,6 +11,7 @@ struct SidebarView: View {
     let onCollapse: () -> Void
     let onSelectConversation: (UUID) -> Void
     let onCreateNewChat: (UUID?) -> Void
+    let onCreateTemporaryChat: () -> Void
     let onCreateProject: () -> Void
     let onEditProject: (ChatProject) -> Void
     let onOpenSettings: () -> Void
@@ -60,6 +61,20 @@ struct SidebarView: View {
                         .lineLimit(1)
 
                     Spacer()
+
+                    Button {
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                        onCreateTemporaryChat()
+                    } label: {
+                        Image(systemName: "eye.slash")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(store.activeConversation?.isTemporary == true ? theme.accent : theme.secondaryText)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Temporärer Chat")
 
                     Button {
                         AppHaptics.light(enabled: store.preferences.hapticsEnabled)
@@ -154,7 +169,7 @@ struct SidebarView: View {
                 .padding(.vertical, 6)
             }
             .frame(maxHeight: .infinity)
-            .scrollDismissesKeyboard(.interactively)
+            .interactiveKeyboardDismissIfSupported()
 
             // Ruhige, unaufdringliche Lokal-Bestätigung & Einstellungen-Fußzeile
             VStack(spacing: 4) {
@@ -391,7 +406,7 @@ struct SidebarView: View {
                                 .font(.caption)
                                 .foregroundStyle(theme.accent)
                         }
-                        Text(convo.title)
+                        Text(LatexMathFormatter.formatChatTitle(convo.title))
                             .font(.body.weight(isSelected ? .semibold : .regular))
                             .foregroundStyle(theme.text)
                             .lineLimit(1)

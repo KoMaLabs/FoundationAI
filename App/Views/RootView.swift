@@ -112,6 +112,12 @@ struct RootView: View {
                             setSidebar(open: false, isWide: false)
                         }
                     },
+                    onCreateTemporaryChat: {
+                        store.createTemporaryConversation()
+                        if !isWide {
+                            setSidebar(open: false, isWide: false)
+                        }
+                    },
                     onCreateProject: {
                         if !isWide {
                             setSidebar(open: false, isWide: false)
@@ -200,7 +206,7 @@ struct RootView: View {
             NavigationStack {
                 SettingsView(store: store)
                     .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
+                        ToolbarItem(placement: .platformTrailing) {
                             Button("Fertig") {
                                 showSettingsSheet = false
                             }
@@ -208,6 +214,9 @@ struct RootView: View {
                         }
                     }
             }
+            #if os(macOS)
+            .frame(minWidth: 560, minHeight: 620)
+            #endif
             .environment(\.theme, theme)
         }
         .sheet(isPresented: $showNewProjectSheet) {
@@ -254,7 +263,7 @@ struct RootView: View {
 
     private func setSidebar(open: Bool, isWide: Bool) {
         if open && !isWide {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            PlatformKeyboard.dismiss()
         }
         withAnimation(sidebarAnimation) {
             if isWide {
