@@ -75,7 +75,10 @@ struct SettingsView: View {
                                 ? "~\(store.diagnostics.contextTokenLimit) Tokens"
                                 : "–"
                         )
-                        DiagnosticRow(label: "Internet nötig", value: "Nein (100 % lokal)")
+                        DiagnosticRow(
+                            label: "Netzwerk",
+                            value: store.network.isOnline ? "Online (Websuche: \(store.preferences.webSearchMode.shortLabel))" : "Offline (100 % lokal)"
+                        )
 
                         if !store.diagnostics.status.canChat && !store.diagnostics.isSimulator {
                             Button {
@@ -103,6 +106,26 @@ struct SettingsView: View {
 
                 // 2. Sprache & Gesprächs-Verhalten
                 Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Internetsuche (Globus)", selection: Binding(
+                            get: { store.preferences.webSearchMode },
+                            set: { newValue in
+                                store.updatePreferences { $0.webSearchMode = newValue }
+                            }
+                        )) {
+                            ForEach(WebSearchMode.allCases) { mode in
+                                Text(mode.title).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(store.preferences.webSearchMode.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(theme.secondaryText)
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(theme.card)
+
                     Toggle("Antworten automatisch vorlesen", isOn: Binding(
                         get: { store.preferences.autoSpeakVoiceReplies },
                         set: { newValue in

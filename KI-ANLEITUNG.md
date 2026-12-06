@@ -44,7 +44,7 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
 
 ## 2. Grundsätze (nicht verhandelbar)
 
-1. **100 % Offline & Privat.** Die App nutzt ausschließlich Apples lokales On-Device-Modell (`SystemLanguageModel.default`). Keine Internetverbindung, keine Server, kein Tracking, keine versteckten API-Aufrufe.
+1. **Lokal zuerst, Websuche nur auf Wunsch / bei aktuellen Fragen.** Das Sprachmodell selbst (`SystemLanguageModel.default`) läuft immer 100 % lokal auf dem Gerät. Im Modus *Auto-Web* (Standard, umschaltbar über den Globus-Button auf *Immer suchen* oder *Strikt Offline*) schlägt die App bei tagesaktuellen Fragen (Wetter, News, Sport) über kostenlose, schlüsselfreie Endpunkte (`WebSearchService`) nach – im Flugmodus oder bei *Strikt Offline* werden garantiert 0 Bytes gesendet. Keine Server von uns, kein Tracking, keine Konten.
 2. **Sofort startklar.** App öffnen → direkt im Chat schreiben. Kein Zwang-Login, kein Konto, kein API-Schlüssel.
 3. **Ehrlich über Grenzen.** Apples On-Device-Modell (~3 Mrd. Parameter) hat ein begrenztes Kontextfenster und weniger Detail-Weltwissen als riesige Cloud-Modelle. Wenn ein Chat sehr lang wird, kürzt die App ältere Nachrichten sauber und transparent, statt abzustürzen. Im Simulator wird ein klar gekennzeichneter Vorschaumodus gezeigt, niemals echtes Apple Intelligence vorgetäuscht.
 4. **Saubere Streaming-Ausgabe.** Antworten erscheinen live Wort für Wort (`streamResponse`), können jederzeit mit einem Stopp-Knopf abgebrochen und sauber kopiert oder neu generiert werden.
@@ -64,6 +64,7 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
 - **Chat-übergreifende Referenzen (`CrossChatReferenceResolver`, `SearchOtherChatsTool`):** Andere lokale Chats gezielt im Eingabefeld verknüpfen ODER im Gespräch erwähnen – das lokale Modell kann andere Chats per On-Device-`Tool` (`searchOtherChats`) und automatischer Stichwortsuche nachschlagen.
 - **Linker Slide-Over-Drawer & Split-View (`RootView`, `SidebarView`):** Auf kompakten Bildschirmen per Menü-Knopf oder linkem Rand-Wisch einblendbare Seitenleiste (auf aufgeklapptem Duo ≥ 600 pt, iPad & MacBook als 2-Spalten-`NavigationSplitView`) mit Projekten, nach Datum gruppiertem Chatverlauf, Suche und Status-Fußzeile.
 - **Gesprächs-Modi (Presets):** Allgemein, Kurz & präzise, Lernhelfer, Text-Feinschliff, Brainstorming + optionale globale Zusatz-Anweisung.
+- **Live-Internetsuche mit Globus-Schalter (`WebSearchService`, `NetworkMonitor`, `WebSearchTool`):** 3 Modi (*Auto-Web* erkennt Wetter/News/Sport automatisch, *Immer suchen*, *Strikt Offline*). Nutzt Open-Meteo (Wetter), Google News RSS (DE), Wikipedia DE & DuckDuckGo ohne API-Key plus natives On-Device-`WebSearchTool`, zeigt klickbare Web-Quellen-Chips und schaltet ohne Netz automatisch auf 100 % Offline.
 - **Kontext-Schutz & Modell-Diagnose:** Automatische Kürzung bei vollem Kontextfenster (`ConversationWindowBuilder`) + Live-Diagnose in den Einstellungen.
 
 ## 4. Apple-Grenzen (wichtig)
@@ -84,7 +85,7 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
   - `Shared/ChatCore.swift` – reine Logik & Datenmodelle **ohne** SwiftUI/UIKit/FoundationModels (damit `Checks/main.swift` blitzschnell ohne Xcode läuft).
   - `App/FoundationAIApp.swift` – App-Einstieg.
   - `App/Design/` – `Theme.swift`, `Components.swift`, `MarkdownTextView.swift`.
-  - `App/Services/` – `FoundationAIService.swift`, `ChatStore.swift`, `VoiceService.swift`, `MediaAttachmentService.swift`.
+  - `App/Services/` – `FoundationAIService.swift`, `ChatStore.swift`, `VoiceService.swift`, `MediaAttachmentService.swift`, `WebSearchService.swift`, `NetworkMonitor.swift`.
   - `App/Views/` – `RootView.swift`, `SidebarView.swift`, `ChatView.swift`, `ProjectEditorView.swift`, `ChatReferencePickerView.swift`, `ImagePreviewSheet.swift`, `CameraPickerView.swift`, `SettingsView.swift`.
   - `Config/` – `Signing.xcconfig`, `Local.xcconfig.example`.
   - `Checks/main.swift` – Schnelltest für `Shared/ChatCore.swift`.

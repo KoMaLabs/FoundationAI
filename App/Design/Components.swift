@@ -94,10 +94,11 @@ struct SectionHeading: View {
     }
 }
 
-/// Ruhig pulsierendes Symbol, solange das On-Device-Modell nachdenkt.
+/// Ruhig pulsierendes Symbol, solange das On-Device-Modell nachdenkt oder kurz im Web nachschlägt.
 struct ThinkingOrb: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var isSearchingWeb: Bool = false
     @State private var pulse = false
 
     var body: some View {
@@ -108,11 +109,11 @@ struct ThinkingOrb: View {
                     .frame(width: 24, height: 24)
                     .scaleEffect(pulse ? 1.18 : 0.88)
                     .opacity(pulse ? 0.55 : 0.95)
-                Image(systemName: "sparkles")
+                Image(systemName: isSearchingWeb ? "globe" : "sparkles")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.accent)
             }
-            Text("Denkt lokal auf deinem Gerät…")
+            Text(isSearchingWeb ? "Sucht kurz im Internet…" : "Denkt lokal auf deinem Gerät…")
                 .font(.subheadline)
                 .foregroundStyle(theme.secondaryText)
         }

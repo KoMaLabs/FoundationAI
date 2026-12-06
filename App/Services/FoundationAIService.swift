@@ -4,6 +4,12 @@ import UIKit
 import FoundationModels
 #endif
 
+enum GenerationPhase: Equatable, Sendable {
+    case idle
+    case searchingWeb
+    case thinking
+}
+
 enum ModelAvailabilityStatus: Equatable, Sendable {
     case ready
     case notEnabled
@@ -14,7 +20,7 @@ enum ModelAvailabilityStatus: Equatable, Sendable {
 
     var pillTitle: String {
         switch self {
-        case .ready: "100 % Offline · Bereit"
+        case .ready: "100 % Lokal · Bereit"
         case .notEnabled: "Apple Intelligence aus"
         case .downloading: "Modell lädt herunter…"
         case .unsupportedDevice: "Gerät nicht unterstützt"
@@ -68,6 +74,7 @@ struct StreamReplyOutcome: Sendable {
     let usedContextTokensEstimate: Int
     let durationSeconds: Double
     let referencedChatTitles: [String]
+    let webSources: [WebSource]
 }
 
 enum FoundationAIError: LocalizedError {
@@ -98,7 +105,7 @@ enum FoundationAIError: LocalizedError {
     }
 }
 
-// MARK: - On-Device Tool: Andere lokale Chats durchsuchen
+// MARK: - On-Device Tools: Andere lokale Chats & Live-Websuche
 
 #if !targetEnvironment(simulator) && canImport(FoundationModels)
 private final class ReferencedTitlesRecorder: @unchecked Sendable {
@@ -117,6 +124,25 @@ private final class ReferencedTitlesRecorder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return titles
+    }
+}
+
+private final class WebSourcesRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sources: [WebSource] = []
+
+    func record(_ newSources: [WebSource]) {
+        lock.lock()
+        defer { lock.unlock() }
+        for src in newSources where !sources.contains(where: { $0.urlString == src.urlString }) {
+            sources.append(src)
+        }
+    }
+
+    var recordedSources: [WebSource] {
+        lock.lock()
+        defer { lock.unlock() }
+        return sources
     }
 }
 
@@ -152,10 +178,35 @@ private struct SearchOtherChatsTool: Tool {
         }.joined(separator: "\n\n")
     }
 }
+
+private struct WebSearchTool: Tool {
+    let name = "searchWeb"
+    let description = "Ruft aktuelle Live-Informationen aus dem Internet ab (Wetter für eine Stadt, Nachrichten, Sportergebnisse, Fakten). Nutze dieses Werkzeug für alles, was tagesaktuell ist."
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "Kurze Suchanfrage auf Deutsch oder Stadtname bei Wetterfragen")
+        var query: String
+    }
+
+    let recorder: WebSourcesRecorder
+    let onStartSearching: @Sendable @MainActor () -> Void
+
+    func call(arguments: Arguments) async throws -> String {
+        await onStartSearching()
+        let intent = WebSearchHeuristics.detectIntent(for: arguments.query)
+        let result = await WebSearchService.shared.resolve(intent: intent, fallbackPrompt: arguments.query)
+        recorder.record(result.sources)
+        if result.summaryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Zu „\(arguments.query)“ wurden gerade keine Live-Web-Ergebnisse gefunden."
+        }
+        return result.summaryText
+    }
+}
 #endif
 
 /// Kapselt Apples On-Device-Foundation-Model (`SystemLanguageModel` / `LanguageModelSession`)
-/// inkl. Live-Streaming, iOS-27-Bild-Anhängen, Dokument-Kontext, Projekt-Anweisungen und Cross-Chat-Tool.
+/// inkl. Live-Streaming, iOS-27-Bild-Anhängen, Dokument-Kontext, Projekt-Anweisungen, Cross-Chat-Tool und automatischer Websuche.
 final class FoundationAIService: @unchecked Sendable {
     static let shared = FoundationAIService()
 
@@ -166,7 +217,7 @@ final class FoundationAIService: @unchecked Sendable {
         return ModelDiagnostics(
             status: .simulatorPreview,
             headline: "Simulator-Vorschaumodus aktiv",
-            detail: "Im iOS-Simulator liefert Apple kein echtes On-Device-Sprachmodell. Du kannst hier Oberfläche, Projekte, Drawer, Anhänge und Streaming prüfen – echtes Offline-Chatten läuft direkt auf deinem iPhone oder iPhone Duo.",
+            detail: "Im iOS-Simulator liefert Apple kein echtes On-Device-Sprachmodell. Oberfläche, Projekte, Websuche, Anhänge und Streaming lassen sich hier prüfen – das echte Apple-Modell läuft direkt auf deinem iPhone oder iPhone Duo.",
             supportsGerman: true,
             supportsNativeVision: true,
             modelVariantName: "Simulator-Vorschau (kein echtes Modell)",
@@ -194,7 +245,7 @@ final class FoundationAIService: @unchecked Sendable {
             return ModelDiagnostics(
                 status: .ready,
                 headline: "Apples lokales Modell ist bereit",
-                detail: "Alle Antworten werden direkt auf deinem Gerät berechnet – komplett ohne Internetverbindung und ohne Cloud.",
+                detail: "Alle Antworten werden direkt auf deinem Gerät berechnet – im Flugmodus komplett offline, und mit Netz auf Wunsch mit automatischer Live-Websuche.",
                 supportsGerman: supportsDE,
                 supportsNativeVision: supportsVision,
                 modelVariantName: variantName,
@@ -283,11 +334,14 @@ final class FoundationAIService: @unchecked Sendable {
         explicitReferencedChats: [ChatConversation],
         allConversations: [ChatConversation],
         creativity: CreativityMode,
+        webSearchMode: WebSearchMode,
+        isOnline: Bool,
+        onPhaseChange: @escaping @Sendable @MainActor (GenerationPhase) -> Void,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> StreamReplyOutcome {
         let startedAt = Date()
 
-        // Automatische Erkennung, wenn der Nutzer auf "anderen Chat" verweist, auch ohne explizite @-Auswahl.
+        // 1. Automatische Erkennung von Cross-Chat-Verweisen
         var referencedConversations = explicitReferencedChats
         var referencedTitles = explicitReferencedChats.map(\.title)
         if CrossChatReferenceResolver.looksLikeCrossChatReference(prompt) {
@@ -309,16 +363,39 @@ final class FoundationAIService: @unchecked Sendable {
             }
         }
 
+        // 2. Automatische Live-Websuche (wenn online & Modus .always ODER .auto + aktuelle Frage erkannt)
+        let webIntent = WebSearchHeuristics.detectIntent(for: prompt)
+        let shouldPrefetchWeb = isOnline && (
+            webSearchMode == .always || (webSearchMode == .auto && webIntent != .none)
+        )
+
+        var prefetchedWebSummary: String?
+        var prefetchedSources: [WebSource] = []
+
+        if shouldPrefetchWeb {
+            await onPhaseChange(.searchingWeb)
+            let result = await WebSearchService.shared.resolve(intent: webIntent, fallbackPrompt: prompt)
+            if !result.summaryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                prefetchedWebSummary = result.summaryText
+            }
+            prefetchedSources = result.sources
+        }
+
+        await onPhaseChange(.thinking)
+
         let referencedDigest = CrossChatReferenceResolver.formatDigest(for: referencedConversations)
         let hasOtherChats = allConversations.contains { $0.id != conversationID && !$0.messages.isEmpty }
+        let allowWebTool = isOnline && webSearchMode != .off
+        let nowLabel = Self.germanDateTimeString(for: startedAt)
 
         #if targetEnvironment(simulator)
         return try await streamSimulatorPreview(
             project: project,
-            history: history,
             prompt: prompt,
             attachments: attachments,
             referencedTitles: referencedTitles,
+            webSummary: prefetchedWebSummary,
+            webSources: prefetchedSources,
             startedAt: startedAt,
             onToken: onToken
         )
@@ -334,7 +411,10 @@ final class FoundationAIService: @unchecked Sendable {
             presetID: presetID,
             globalCustomInstructions: globalCustomInstructions,
             referencedChatsContext: referencedDigest,
-            hasChatSearchTool: hasOtherChats
+            webContext: prefetchedWebSummary,
+            hasChatSearchTool: hasOtherChats,
+            hasWebSearchTool: allowWebTool,
+            currentDateDescription: nowLabel
         )
 
         let imageAttachments = attachments.filter(\.isImage)
@@ -357,15 +437,28 @@ final class FoundationAIService: @unchecked Sendable {
             contextTokenLimit: tokenLimit
         )
 
-        let recorder = ReferencedTitlesRecorder()
-        let tools: [any Tool] = hasOtherChats
-            ? [SearchOtherChatsTool(
-                currentConversationID: conversationID,
-                projectID: project?.id,
-                allConversations: allConversations,
-                recorder: recorder
-            )]
-            : []
+        let chatRecorder = ReferencedTitlesRecorder()
+        let webRecorder = WebSourcesRecorder()
+        webRecorder.record(prefetchedSources)
+
+        var tools: [any Tool] = []
+        if allowWebTool {
+            tools.append(
+                WebSearchTool(recorder: webRecorder) {
+                    onPhaseChange(.searchingWeb)
+                }
+            )
+        }
+        if hasOtherChats {
+            tools.append(
+                SearchOtherChatsTool(
+                    currentConversationID: conversationID,
+                    projectID: project?.id,
+                    allConversations: allConversations,
+                    recorder: chatRecorder
+                )
+            )
+        }
 
         do {
             let text = try await executeStreamWithVisionFallback(
@@ -379,13 +472,14 @@ final class FoundationAIService: @unchecked Sendable {
                 creativity: creativity,
                 onToken: onToken
             )
-            let combinedRefs = mergeUnique(referencedTitles, recorder.recordedTitles)
+            let combinedRefs = mergeUnique(referencedTitles, chatRecorder.recordedTitles)
             return StreamReplyOutcome(
                 finalText: text,
                 trimmedOlderMessagesCount: initialPlan.droppedCount,
                 usedContextTokensEstimate: initialPlan.estimatedTokens + ConversationWindowBuilder.estimateTokens(for: text),
                 durationSeconds: Date().timeIntervalSince(startedAt),
-                referencedChatTitles: combinedRefs
+                referencedChatTitles: combinedRefs,
+                webSources: webRecorder.recordedSources
             )
         } catch let error where isContextOverflow(error) {
             let tighterHistory = Array(initialPlan.includedMessages.suffix(4))
@@ -408,13 +502,14 @@ final class FoundationAIService: @unchecked Sendable {
                     onToken: onToken
                 )
                 let totalDropped = max(1, history.filter { !$0.isError }.count - fallbackPlan.includedMessages.count)
-                let combinedRefs = mergeUnique(referencedTitles, recorder.recordedTitles)
+                let combinedRefs = mergeUnique(referencedTitles, chatRecorder.recordedTitles)
                 return StreamReplyOutcome(
                     finalText: text,
                     trimmedOlderMessagesCount: totalDropped,
                     usedContextTokensEstimate: fallbackPlan.estimatedTokens + ConversationWindowBuilder.estimateTokens(for: text),
                     durationSeconds: Date().timeIntervalSince(startedAt),
-                    referencedChatTitles: combinedRefs
+                    referencedChatTitles: combinedRefs,
+                    webSources: webRecorder.recordedSources
                 )
             } catch {
                 throw mapModelError(error)
@@ -434,6 +529,13 @@ final class FoundationAIService: @unchecked Sendable {
             result.append(item)
         }
         return result
+    }
+
+    private static func germanDateTimeString(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_DE")
+        formatter.dateFormat = "EEEE, d. MMMM yyyy, HH:mm 'Uhr'"
+        return formatter.string(from: date)
     }
 
     // MARK: - Echtgerät-Streaming über FoundationModels (inkl. iOS-27-Bildanhänge & OCR-Fallback)
@@ -462,7 +564,6 @@ final class FoundationAIService: @unchecked Sendable {
                     onToken: onToken
                 )
             } catch let error where isUnsupportedImageError(error) {
-                // Falls das Gerät/Modell-Variante Bild-Anhänge ablehnt, sauber auf Vision-OCR zurückfallen!
                 let ocrPrompt = PromptAttachmentFormatter.composeUserPrompt(
                     text: rawPrompt,
                     attachments: attachments,
@@ -652,15 +753,16 @@ final class FoundationAIService: @unchecked Sendable {
     }
     #endif
 
-    // MARK: - Simulator-Vorschau (ehrlich gekennzeichnet, niemals auf echten Geräten aktiv)
+    // MARK: - Simulator-Vorschau (nutzt bereits echte Live-Websuche, wenn online!)
 
     #if targetEnvironment(simulator)
     private func streamSimulatorPreview(
         project: ChatProject?,
-        history: [ChatMessage],
         prompt: String,
         attachments: [ChatAttachment],
         referencedTitles: [String],
+        webSummary: String?,
+        webSources: [WebSource],
         startedAt: Date,
         onToken: @escaping @Sendable @MainActor (String) -> Void
     ) async throws -> StreamReplyOutcome {
@@ -675,14 +777,17 @@ final class FoundationAIService: @unchecked Sendable {
         if !referencedTitles.isEmpty {
             extraLines.append("- **Referenzierte Chats:** \(referencedTitles.joined(separator: ", "))")
         }
+        if let webSummary, !webSummary.isEmpty {
+            extraLines.append("\n**Frisch aus dem Web abgerufen:**\n\(webSummary)")
+        }
 
         let extraSection = extraLines.isEmpty ? "" : "\n\n" + extraLines.joined(separator: "\n")
         let reply = """
         **Simulator-Vorschau** (im iOS-Simulator stellt Apple kein echtes On-Device-Modell bereit):
 
-        Deine Frage kam an: *„\(prompt)“*\(extraSection)
+        Deine Frage: *„\(prompt)“*\(extraSection)
 
-        Auf deinem echten **iPhone** oder **iPhone Duo** antwortet hier Apples lokales `SystemLanguageModel` komplett offline – inkl. Spracheingabe, Dokumenten, Bildern und Chat-übergreifender Suche.
+        Auf deinem echten **iPhone** oder **iPhone Duo** verarbeitet Apples lokales `SystemLanguageModel` diese Infos direkt auf dem Gerät und formuliert eine natürliche Antwort.
         """
 
         let words = reply.split(separator: " ", omittingEmptySubsequences: false)
@@ -692,7 +797,7 @@ final class FoundationAIService: @unchecked Sendable {
             if index > 0 { built.append(" ") }
             built.append(contentsOf: part)
             await onToken(built)
-            try await Task.sleep(for: .milliseconds(18))
+            try await Task.sleep(for: .milliseconds(16))
         }
 
         return StreamReplyOutcome(
@@ -700,7 +805,8 @@ final class FoundationAIService: @unchecked Sendable {
             trimmedOlderMessagesCount: 0,
             usedContextTokensEstimate: ConversationWindowBuilder.estimateTokens(for: built),
             durationSeconds: Date().timeIntervalSince(startedAt),
-            referencedChatTitles: referencedTitles
+            referencedChatTitles: referencedTitles,
+            webSources: webSources
         )
     }
     #endif

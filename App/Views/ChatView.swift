@@ -390,6 +390,7 @@ struct ChatView: View {
                             message: message,
                             isLastAssistant: message.id == messages.last?.id && message.role == .assistant,
                             isStreamingThisMessage: store.isGenerating && message.id == messages.last?.id && message.role == .assistant,
+                            isSearchingWeb: store.generationPhase == .searchingWeb,
                             isSpeakingThisMessage: store.voice.speakingMessageID == message.id,
                             hapticsEnabled: store.preferences.hapticsEnabled,
                             onTapImage: { att in
@@ -540,8 +541,54 @@ struct ChatView: View {
                 }
                 .accessibilityLabel("Anhänge, Chat-Referenz oder Bild erstellen")
 
+                // Globus-Schalter für Live-Websuche (Auto / Immer / Strikt Offline)
+                Button {
+                    if !store.network.isOnline {
+                        AppHaptics.warning(enabled: store.preferences.hapticsEnabled)
+                        showToast("Kein Internet – antwortet komplett offline")
+                    } else {
+                        let next = store.cycleWebSearchMode()
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                        switch next {
+                        case .auto:
+                            showToast("Websuche: Automatisch bei aktuellen Fragen")
+                        case .always:
+                            showToast("Websuche: Immer aktiv")
+                        case .off:
+                            showToast("Strikt Offline – kein Internetzugriff")
+                        }
+                    }
+                } label: {
+                    let online = store.network.isOnline
+                    let mode = store.preferences.webSearchMode
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: online ? "globe" : "wifi.slash")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(globeForeground(online: online, mode: mode))
+                            .frame(width: 34, height: 34)
+                            .background(globeBackground(online: online, mode: mode), in: Circle())
+                            .opacity(online && mode == .off ? 0.5 : 1.0)
+
+                        if online && mode == .auto {
+                            Text("A")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 13, height: 13)
+                                .background(theme.accent, in: Circle())
+                                .offset(x: 2, y: 2)
+                        } else if online && mode == .off {
+                            Image(systemName: "nosign")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(theme.secondaryText)
+                                .offset(x: 2, y: 2)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Websuche: \(store.network.isOnline ? store.preferences.webSearchMode.title : "Offline")")
+
                 TextField(
-                    store.voice.isRecording ? "Ich höre zu…" : "Frage offline stellen…",
+                    store.voice.isRecording ? "Ich höre zu…" : composerPlaceholder,
                     text: $draft,
                     axis: .vertical
                 )
@@ -629,6 +676,38 @@ struct ChatView: View {
     }
 
     // MARK: - Aktionen
+
+    private var composerPlaceholder: String {
+        if !store.network.isOnline || store.preferences.webSearchMode == .off {
+            return "Frage offline stellen…"
+        }
+        switch store.preferences.webSearchMode {
+        case .always:
+            return "Im Web & lokal fragen…"
+        case .auto:
+            return "Frage stellen…"
+        case .off:
+            return "Frage offline stellen…"
+        }
+    }
+
+    private func globeForeground(online: Bool, mode: WebSearchMode) -> Color {
+        guard online else { return theme.secondaryText }
+        switch mode {
+        case .always: return .white
+        case .auto: return theme.accent
+        case .off: return theme.secondaryText
+        }
+    }
+
+    private func globeBackground(online: Bool, mode: WebSearchMode) -> Color {
+        guard online else { return theme.secondarySurface }
+        switch mode {
+        case .always: return theme.accent
+        case .auto: return theme.accentSoft
+        case .off: return theme.secondarySurface
+        }
+    }
 
     private func toggleVoiceRecording() {
         if store.voice.isRecording {
@@ -912,6 +991,7 @@ private struct MessageRowView: View {
     let message: ChatMessage
     let isLastAssistant: Bool
     let isStreamingThisMessage: Bool
+    let isSearchingWeb: Bool
     let isSpeakingThisMessage: Bool
     let hapticsEnabled: Bool
     let onTapImage: (ChatAttachment) -> Void
@@ -1093,7 +1173,7 @@ private struct MessageRowView: View {
                 }
 
                 if isStreamingThisMessage && message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    ThinkingOrb()
+                    ThinkingOrb(isSearchingWeb: isSearchingWeb)
                         .padding(.vertical, 4)
                 } else if message.isError {
                     Text(message.text)
@@ -1105,6 +1185,49 @@ private struct MessageRowView: View {
                 } else if !message.text.isEmpty {
                     MarkdownTextView(text: message.text, hapticsEnabled: hapticsEnabled)
                         .textSelection(.enabled)
+                }
+
+                if !isStreamingThisMessage && !message.webSources.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(theme.accent)
+                            Text("Web-Quellen")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(theme.secondaryText)
+                        }
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(message.webSources) { source in
+                                    if let url = URL(string: source.urlString) {
+                                        Link(destination: url) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(source.publisher)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(theme.accent)
+                                                    .lineLimit(1)
+                                                Text(source.title)
+                                                    .font(.caption)
+                                                    .foregroundStyle(theme.text)
+                                                    .lineLimit(1)
+                                            }
+                                            .frame(maxWidth: 210, alignment: .leading)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 7)
+                                            .background(theme.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                    .strokeBorder(theme.border, lineWidth: 1)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
                 }
 
                 if !isStreamingThisMessage && !message.text.isEmpty && !message.isError {

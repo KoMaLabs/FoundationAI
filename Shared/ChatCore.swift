@@ -122,7 +122,181 @@ public struct ChatProject: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
-// MARK: - Nachrichten & Unterhaltungen (abwärtskompatibel zu v1.0 JSON)
+// MARK: - Web-Quellen & Websuche-Modus
+
+public enum WebSearchMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Standard: Bleibt bei normalen Fragen lokal, sucht aber bei aktuellen Fragen (Wetter, News, Sport …) automatisch im Web.
+    case auto
+    /// Erzwingt für jede Frage eine Live-Websuche (sofern Internet verfügbar ist).
+    case always
+    /// Strikt offline: niemals Internetzugriff, auch wenn WLAN/5G verbunden ist.
+    case off
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .auto: "Automatisch"
+        case .always: "Immer suchen"
+        case .off: "Strikt Offline"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .auto: "Auto-Web"
+        case .always: "Web"
+        case .off: "Offline"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .auto: "Sucht bei Wetter, Nachrichten & aktuellen Fragen automatisch im Netz – sonst lokal"
+        case .always: "Nutzt bei jeder Frage aktuelle Web-Ergebnisse (falls Internet da ist)"
+        case .off: "Keinerlei Internetzugriff – 100 % lokal auf dem Gerät"
+        }
+    }
+
+    public var next: WebSearchMode {
+        switch self {
+        case .auto: .always
+        case .always: .off
+        case .off: .auto
+        }
+    }
+}
+
+public struct WebSource: Identifiable, Codable, Sendable, Equatable {
+    public var id: UUID
+    public var title: String
+    public var urlString: String
+    public var publisher: String
+    public var snippet: String
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        urlString: String,
+        publisher: String,
+        snippet: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.urlString = urlString
+        self.publisher = publisher
+        self.snippet = snippet
+    }
+}
+
+public enum WebSearchIntent: Equatable, Sendable {
+    case none
+    case weather(location: String?)
+    case liveSearch(query: String)
+}
+
+public enum WebSearchHeuristics {
+    private static let weatherKeywords: [String] = [
+        "wetter", "temperatur", "wie warm", "wie kalt", "regnet es", "schneit es",
+        "regenwahrscheinlichkeit", "sonnenschein", "wetterbericht", "wettervorhersage",
+        "grad in ", "grad draußen", "vorhersage"
+    ]
+
+    private static let liveKeywords: [String] = [
+        "gestern", "heute", "aktuell", "aktuelle", "aktuellen", "aktueller",
+        "gerade eben", "zurzeit", "momentan", "derzeit", "neueste", "neuesten",
+        "nachrichten", "news", "tagesschau", "schlagzeilen",
+        "gewonnen", "ergebnis", "spielstand", "tabelle", "bundesliga", "champions league",
+        "dfb-pokal", "formel 1", "olympia", "wm ", "em ",
+        "aktienkurs", "aktie ", "bitcoin", "ethereum", "wechselkurs", "goldpreis", "dax",
+        "kostet aktuell", "preis von", "preise für",
+        "wer ist aktuell", "wer ist der aktuelle", "wer ist die aktuelle",
+        "wann spielt", "wann startet", "wann kommt", "kinoprogramm",
+        "öffnungszeiten", "fahrplan", "streik", "stau",
+        "im internet", "google mal", "such mal", "recherchiere", "schau nach"
+    ]
+
+    public static func detectIntent(for prompt: String) -> WebSearchIntent {
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .none }
+        let lower = trimmed.lowercased()
+
+        if weatherKeywords.contains(where: lower.contains) {
+            return .weather(location: extractWeatherLocation(from: trimmed))
+        }
+
+        if liveKeywords.contains(where: lower.contains) {
+            return .liveSearch(query: cleanSearchQuery(from: trimmed))
+        }
+
+        return .none
+    }
+
+    public static func extractWeatherLocation(from prompt: String) -> String? {
+        // Sucht Muster wie „Wetter in Dresden“, „in Bad Schandau?“, „für München“
+        let pattern = #"(?i)\b(?:in|für|fuer|bei)\s+([A-ZÄÖÜa-zäöüß][A-Za-zÄÖÜäöüß\-]+(?:\s+[A-ZÄÖÜ][A-Za-zÄÖÜäöüß\-]+)?)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(prompt.startIndex..., in: prompt)
+        let matches = regex.matches(in: prompt, range: range)
+
+        let ignoreWords: Set<String> = [
+            "deutschland", "heute", "morgen", "dieser", "diesem", "der", "dem", "den", "die", "das",
+            "einem", "einer", "meiner", "unserer", "urlaub", "sommer", "winter", "frühling", "herbst"
+        ]
+
+        for match in matches {
+            guard match.numberOfRanges >= 2,
+                  let captureRange = Range(match.range(at: 1), in: prompt) else { continue }
+            var candidate = String(prompt[captureRange])
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\"'"))
+            // Entferne angehängte Zeitwörter wie „Dresden heute“ -> „Dresden“
+            let trailingTimeWords = [" heute", " morgen", " übermorgen", " aktuell", " gerade", " jetzt"]
+            for suffix in trailingTimeWords {
+                if candidate.lowercased().hasSuffix(suffix) {
+                    candidate = String(candidate.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+                }
+            }
+            if candidate.count >= 2 && !ignoreWords.contains(candidate.lowercased()) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    public static func cleanSearchQuery(from prompt: String) -> String {
+        let cleaned = prompt
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ?!.\"'"))
+        if cleaned.count <= 140 {
+            return cleaned
+        }
+        return String(cleaned.prefix(140))
+    }
+
+    public static func formatWebContext(sources: [WebSource], extraSummary: String? = nil, maxCharacters: Int = 2200) -> String {
+        var blocks: [String] = []
+        if let extraSummary, !extraSummary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            blocks.append(extraSummary.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+
+        var used = blocks.first?.count ?? 0
+        for (idx, source) in sources.enumerated() {
+            var line = "[\(idx + 1)] \(source.title) (\(source.publisher))"
+            let snippet = source.snippet.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !snippet.isEmpty {
+                let clipped = snippet.count > 280 ? String(snippet.prefix(277)) + "…" : snippet
+                line += "\n\(clipped)"
+            }
+            if used + line.count > maxCharacters && !blocks.isEmpty { break }
+            blocks.append(line)
+            used += line.count + 2
+        }
+
+        return blocks.joined(separator: "\n\n")
+    }
+}
+
+// MARK: - Nachrichten & Unterhaltungen (abwärtskompatibel zu v1.0/v2.0 JSON)
 
 public enum ChatRole: String, Codable, Sendable, Equatable {
     case user
@@ -138,6 +312,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
     public var durationSeconds: Double?
     public var attachments: [ChatAttachment]
     public var referencedChatTitles: [String]
+    public var webSources: [WebSource]
 
     public init(
         id: UUID = UUID(),
@@ -147,7 +322,8 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         isError: Bool = false,
         durationSeconds: Double? = nil,
         attachments: [ChatAttachment] = [],
-        referencedChatTitles: [String] = []
+        referencedChatTitles: [String] = [],
+        webSources: [WebSource] = []
     ) {
         self.id = id
         self.role = role
@@ -157,10 +333,11 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         self.durationSeconds = durationSeconds
         self.attachments = attachments
         self.referencedChatTitles = referencedChatTitles
+        self.webSources = webSources
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, role, text, createdAt, isError, durationSeconds, attachments, referencedChatTitles
+        case id, role, text, createdAt, isError, durationSeconds, attachments, referencedChatTitles, webSources
     }
 
     public init(from decoder: Decoder) throws {
@@ -173,6 +350,7 @@ public struct ChatMessage: Identifiable, Codable, Sendable, Equatable {
         durationSeconds = try c.decodeIfPresent(Double.self, forKey: .durationSeconds)
         attachments = try c.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
         referencedChatTitles = try c.decodeIfPresent([String].self, forKey: .referencedChatTitles) ?? []
+        webSources = try c.decodeIfPresent([WebSource].self, forKey: .webSources) ?? []
     }
 }
 
@@ -531,23 +709,26 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
     public var customInstructions: String
     public var hapticsEnabled: Bool
     public var autoSpeakVoiceReplies: Bool
+    public var webSearchMode: WebSearchMode
 
     public init(
         defaultPresetID: String = AssistantPreset.general.id,
         creativity: CreativityMode = .balanced,
         customInstructions: String = "",
         hapticsEnabled: Bool = true,
-        autoSpeakVoiceReplies: Bool = false
+        autoSpeakVoiceReplies: Bool = false,
+        webSearchMode: WebSearchMode = .auto
     ) {
         self.defaultPresetID = defaultPresetID
         self.creativity = creativity
         self.customInstructions = customInstructions
         self.hapticsEnabled = hapticsEnabled
         self.autoSpeakVoiceReplies = autoSpeakVoiceReplies
+        self.webSearchMode = webSearchMode
     }
 
     enum CodingKeys: String, CodingKey {
-        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies
+        case defaultPresetID, creativity, customInstructions, hapticsEnabled, autoSpeakVoiceReplies, webSearchMode
     }
 
     public init(from decoder: Decoder) throws {
@@ -557,6 +738,7 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
         customInstructions = try c.decodeIfPresent(String.self, forKey: .customInstructions) ?? ""
         hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? true
         autoSpeakVoiceReplies = try c.decodeIfPresent(Bool.self, forKey: .autoSpeakVoiceReplies) ?? false
+        webSearchMode = try c.decodeIfPresent(WebSearchMode.self, forKey: .webSearchMode) ?? .auto
     }
 
     public func effectiveInstructions(for presetID: String) -> String {
@@ -565,7 +747,10 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
             presetID: presetID,
             globalCustomInstructions: customInstructions,
             referencedChatsContext: nil,
-            hasChatSearchTool: false
+            webContext: nil,
+            hasChatSearchTool: false,
+            hasWebSearchTool: false,
+            currentDateDescription: nil
         )
     }
 }
@@ -575,15 +760,18 @@ public struct ChatPreferences: Codable, Sendable, Equatable {
 public enum InstructionComposer {
     /// Baut die finalen System-Anweisungen in klarer Rangfolge:
     /// 1. Übergeordnete Projekt-Anweisungen & Projekt-Dokumente (IMMER ZUERST!)
-    /// 2. Modus-Basis-Anweisung (Preset)
+    /// 2. Modus-Basis-Anweisung (Preset) + aktuelles Datum
     /// 3. Globale eigene Zusatz-Anweisung
-    /// 4. Referenzierte Chats + Hinweis auf Chat-Such-Werkzeug
+    /// 4. Aktuelle Web-Ergebnisse & referenzierte Chats + Werkzeuge
     public static func compose(
         project: ChatProject?,
         presetID: String,
         globalCustomInstructions: String,
         referencedChatsContext: String?,
-        hasChatSearchTool: Bool
+        webContext: String? = nil,
+        hasChatSearchTool: Bool = false,
+        hasWebSearchTool: Bool = false,
+        currentDateDescription: String? = nil
     ) -> String {
         var sections: [String] = []
 
@@ -610,9 +798,23 @@ public enum InstructionComposer {
 
         sections.append(AssistantPreset.byID(presetID).systemInstructions)
 
+        if let currentDateDescription, !currentDateDescription.isEmpty {
+            sections.append("Aktuelles Datum & Uhrzeit: \(currentDateDescription).")
+        }
+
         let custom = globalCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty {
             sections.append("Zusätzlicher Wunsch des Nutzers:\n\(custom)")
+        }
+
+        if let webContext = webContext?.trimmingCharacters(in: .whitespacesAndNewlines), !webContext.isEmpty {
+            sections.append(
+                """
+                === AKTUELLE LIVE-INFORMATIONEN AUS DEM INTERNET ===
+                Stütze deine Antwort auf diese frisch abgerufenen Fakten. Erfinde keine zusätzlichen Zahlen oder Ergebnisse, die hier nicht stehen:
+                \(webContext)
+                """
+            )
         }
 
         if let ref = referencedChatsContext?.trimmingCharacters(in: .whitespacesAndNewlines), !ref.isEmpty {
@@ -625,10 +827,15 @@ public enum InstructionComposer {
             )
         }
 
+        var toolHints: [String] = []
+        if hasWebSearchTool {
+            toolHints.append("Nutze `searchWeb` selbstständig, wenn der Nutzer nach aktuellen Ereignissen, Wetter, Ergebnissen, Preisen oder Fakten fragt, die du lokal nicht sicher wissen kannst.")
+        }
         if hasChatSearchTool {
-            sections.append(
-                "Hinweis: Wenn der Nutzer auf ein anderes Gespräch oder früher Besprochenes verweist, nutze das Werkzeug `searchOtherChats`, um relevante Auszüge aus anderen lokalen Chats nachzuschlagen."
-            )
+            toolHints.append("Nutze `searchOtherChats`, wenn der Nutzer auf ein anderes Gespräch oder früher Besprochenes verweist.")
+        }
+        if !toolHints.isEmpty {
+            sections.append("Verfügbare Werkzeuge:\n- " + toolHints.joined(separator: "\n- "))
         }
 
         return sections.joined(separator: "\n\n")

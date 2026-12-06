@@ -12,9 +12,11 @@ final class ChatStore {
     var diagnostics: ModelDiagnostics = FoundationAIService.shared.diagnostics()
 
     var isGenerating: Bool = false
+    var generationPhase: GenerationPhase = .idle
     var contextNotice: String?
 
     let voice = VoiceService()
+    let network = NetworkMonitor()
 
     private var generationTask: Task<Void, Never>?
     private let service = FoundationAIService.shared
@@ -406,11 +408,18 @@ final class ChatStore {
         )
     }
 
+    func cycleWebSearchMode() -> WebSearchMode {
+        let next = preferences.webSearchMode.next
+        updatePreferences { $0.webSearchMode = next }
+        return next
+    }
+
     func stopGeneration() {
         guard isGenerating else { return }
         generationTask?.cancel()
         generationTask = nil
         isGenerating = false
+        generationPhase = .idle
         AppHaptics.warning(enabled: preferences.hapticsEnabled)
 
         if let conversationID = activeConversationID,
@@ -436,8 +445,11 @@ final class ChatStore {
     ) {
         let creativity = preferences.creativity
         let globalCustom = preferences.customInstructions
+        let webMode = preferences.webSearchMode
+        let isOnline = network.isOnline
         let allSnapshot = conversations
         isGenerating = true
+        generationPhase = .thinking
 
         generationTask = Task { [weak self] in
             guard let self else { return }
@@ -452,15 +464,22 @@ final class ChatStore {
                     attachments: attachments,
                     explicitReferencedChats: explicitReferencedChats,
                     allConversations: allSnapshot,
-                    creativity: creativity
+                    creativity: creativity,
+                    webSearchMode: webMode,
+                    isOnline: isOnline,
+                    onPhaseChange: { phase in
+                        self.generationPhase = phase
+                    }
                 ) { partial in
+                    self.generationPhase = .thinking
                     self.updateAssistantMessage(
                         conversationID: conversationID,
                         messageID: assistantMessageID,
                         text: partial,
                         isError: false,
                         duration: nil,
-                        referencedTitles: nil
+                        referencedTitles: nil,
+                        webSources: nil
                     )
                 }
 
@@ -474,7 +493,8 @@ final class ChatStore {
                     text: finalBody,
                     isError: outcome.finalText.isEmpty,
                     duration: outcome.durationSeconds,
-                    referencedTitles: outcome.referencedChatTitles
+                    referencedTitles: outcome.referencedChatTitles,
+                    webSources: outcome.webSources
                 )
 
                 if outcome.trimmedOlderMessagesCount > 0 {
@@ -484,6 +504,7 @@ final class ChatStore {
                 }
 
                 self.isGenerating = false
+                self.generationPhase = .idle
                 self.generationTask = nil
                 self.saveConversations()
                 AppHaptics.success(enabled: self.preferences.hapticsEnabled)
@@ -493,6 +514,7 @@ final class ChatStore {
                 }
             } catch is CancellationError {
                 self.isGenerating = false
+                self.generationPhase = .idle
                 self.generationTask = nil
                 self.saveConversations()
             } catch {
@@ -502,9 +524,11 @@ final class ChatStore {
                     text: error.localizedDescription,
                     isError: true,
                     duration: nil,
-                    referencedTitles: nil
+                    referencedTitles: nil,
+                    webSources: nil
                 )
                 self.isGenerating = false
+                self.generationPhase = .idle
                 self.generationTask = nil
                 self.saveConversations()
                 AppHaptics.warning(enabled: self.preferences.hapticsEnabled)
@@ -518,7 +542,8 @@ final class ChatStore {
         text: String,
         isError: Bool,
         duration: Double?,
-        referencedTitles: [String]?
+        referencedTitles: [String]?,
+        webSources: [WebSource]?
     ) {
         guard let cIdx = conversations.firstIndex(where: { $0.id == conversationID }),
               let mIdx = conversations[cIdx].messages.firstIndex(where: { $0.id == messageID }) else {
@@ -531,6 +556,9 @@ final class ChatStore {
         }
         if let referencedTitles {
             conversations[cIdx].messages[mIdx].referencedChatTitles = referencedTitles
+        }
+        if let webSources {
+            conversations[cIdx].messages[mIdx].webSources = webSources
         }
         conversations[cIdx].updatedAt = Date()
     }

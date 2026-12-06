@@ -181,6 +181,35 @@ if let decodedV1 = try? JSONDecoder().decode([ChatConversation].self, from: v1JS
     check(false, "v1.0 JSON-Kompatibilität fehlgeschlagen")
 }
 
+// 10. Automatische Websuche-Erkennung, Wetter-Orts-Extraktion & Quellen-Formatierung
+check(WebSearchMode.auto.next == .always && WebSearchMode.always.next == .off && WebSearchMode.off.next == .auto, "WebSearchMode wechselt sauber zyklisch")
+check(WebSearchHeuristics.detectIntent(for: "Wie ist das Wetter in Dresden heute?") == .weather(location: "Dresden"), "Erkennt Wetter + Stadt Dresden")
+check(WebSearchHeuristics.detectIntent(for: "Wie ist das Wetter?") == .weather(location: nil), "Erkennt Wetter ohne Stadt")
+if case .liveSearch(let q) = WebSearchHeuristics.detectIntent(for: "Wer hat gestern in der Bundesliga gewonnen?") {
+    check(q.contains("Bundesliga"), "Erkennt Sportergebnis gestern als Live-Websuche")
+} else {
+    check(false, "Sportergebnis gestern wurde nicht als Live-Websuche erkannt")
+}
+check(WebSearchHeuristics.detectIntent(for: "Erkläre mir eine Wärmepumpe in 3 Sätzen.") == .none, "Zeitlose Wissensfrage bleibt rein lokal")
+
+let sampleSources = [
+    WebSource(title: "Wetter in Dresden", urlString: "https://open-meteo.com/", publisher: "Open-Meteo", snippet: "6 °C, leicht bewölkt")
+]
+let formattedWeb = WebSearchHeuristics.formatWebContext(sources: sampleSources)
+check(formattedWeb.contains("Open-Meteo") && formattedWeb.contains("6 °C"), "Web-Quellen werden kompakt formatiert")
+
+let withWebInstructions = InstructionComposer.compose(
+    project: project,
+    presetID: AssistantPreset.general.id,
+    globalCustomInstructions: "",
+    referencedChatsContext: nil,
+    webContext: formattedWeb,
+    hasChatSearchTool: true,
+    hasWebSearchTool: true,
+    currentDateDescription: "Sonntag, 6. Dezember 2026, 16:17 Uhr"
+)
+check(withWebInstructions.contains("6. Dezember 2026") && withWebInstructions.contains("searchWeb") && withWebInstructions.contains("Open-Meteo"), "Datum, Web-Kontext & searchWeb-Hinweis landen in den System-Anweisungen")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {
