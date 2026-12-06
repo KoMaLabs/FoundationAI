@@ -11,10 +11,17 @@ struct InstalledGermanVoice: Identifiable, Equatable, Sendable {
     let qualityRank: Int
 
     var displayTitle: String {
+        let base: String
         if regionLabel.isEmpty || regionLabel == "Deutschland" {
-            return "\(name) (\(qualityLabel))"
+            base = name
+        } else {
+            base = "\(name) · \(regionLabel)"
         }
-        return "\(name) · \(regionLabel) (\(qualityLabel))"
+        // Verhindert doppelte Zusätze wie „Anna (Premium) (Premium)“, wenn iOS die Qualität bereits im Namen führt.
+        if name.localizedCaseInsensitiveContains(qualityLabel) {
+            return base
+        }
+        return "\(base) (\(qualityLabel))"
     }
 }
 
@@ -92,7 +99,11 @@ final class VoiceService: NSObject {
         guard let voice = Self.resolveGermanVoice(preferredIdentifier: preferredIdentifier) else {
             return "Standard (Deutsch)"
         }
-        return "\(voice.name) (\(Self.qualityLabel(for: voice.quality)))"
+        let quality = Self.qualityLabel(for: voice.quality)
+        if voice.name.localizedCaseInsensitiveContains(quality) {
+            return voice.name
+        }
+        return "\(voice.name) (\(quality))"
     }
 
     /// Listet alle auf diesem iPhone installierten deutschen Stimmen auf

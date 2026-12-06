@@ -628,30 +628,46 @@ struct SettingsView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     if isPreloadingPython {
-                                        ProgressView().controlSize(.mini)
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                            .tint(theme.accentButtonForeground)
                                     } else {
-                                        Image(systemName: "arrow.down.circle.fill")
+                                        Image(systemName: PythonRunnerService.shared.isOfflineReady ? "checkmark.circle.fill" : "arrow.down.circle.fill")
                                     }
-                                    Text(isPreloadingPython ? "Lädt…" : "Für Offline vorladen")
-                                        .font(.caption.weight(.semibold))
+                                    Text(
+                                        isPreloadingPython
+                                            ? "Lädt Pakete…"
+                                            : (PythonRunnerService.shared.isOfflineReady ? "Offline testen" : "Für Offline vorladen")
+                                    )
+                                    .font(.caption.weight(.semibold))
+                                    .lineLimit(1)
                                 }
                                 .foregroundStyle(theme.accentButtonForeground)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 8)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
                                 .background(theme.accent, in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .buttonStyle(.plain)
                             .disabled(isPreloadingPython)
 
+                            Spacer(minLength: 8)
+
                             if PythonRunnerService.shared.cachedBytes > 0 {
-                                Button("Cache leeren") {
+                                Button {
                                     PythonRunnerService.shared.clearCache()
+                                } label: {
+                                    Text("Cache leeren")
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                        .foregroundStyle(theme.danger)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 9)
+                                        .background(theme.dangerSoft, in: Capsule())
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(theme.danger)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
                                 .buttonStyle(.plain)
+                                .disabled(isPreloadingPython)
                             }
                         }
                     }

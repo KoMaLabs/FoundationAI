@@ -102,8 +102,16 @@ final class PythonRunnerService: NSObject {
         import matplotlib.pyplot as plt
         print("Python, NumPy und Matplotlib sind offline bereit.")
         """
-        _ = try await execute(code: warmupCode)
+        let result = try await execute(code: warmupCode)
         refreshCacheStatus()
+        if !result.succeeded {
+            let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw NSError(
+                domain: "PythonRunner",
+                code: 4,
+                userInfo: [NSLocalizedDescriptionKey: detail.isEmpty ? "Python-Pakete konnten nicht geladen werden." : detail]
+            )
+        }
     }
 
     func execute(code: String) async throws -> PythonExecutionResult {
@@ -132,7 +140,10 @@ final class PythonRunnerService: NSObject {
 
         let result: PythonExecutionResult = try await withCheckedThrowingContinuation { continuation in
             self.pendingRunContinuation = continuation
-            self.webView?.evaluateJavaScript("window.runPythonPayload(\(payloadString));") { [weak self] _, error in
+            // Wichtig: `runPythonPayload` ist `async` und gibt ein JS-Promise zurück – `evaluateJavaScript`
+            // lehnt Promise-Rückgaben mit „Nicht unterstützter Typ“ ab. Mit `void ...; true;` erhält WebKit
+            // sauber `true`, während das echte Ergebnis per `pyBridge.postMessage` ankommt.
+            self.webView?.evaluateJavaScript("void window.runPythonPayload(\(payloadString)); true;") { [weak self] _, error in
                 if let error {
                     Task { @MainActor [weak self] in
                         guard let self, let pending = self.pendingRunContinuation else { return }

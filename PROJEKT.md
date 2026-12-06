@@ -11,6 +11,10 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 17:39 (Konrad, mit Gemini/Antigravity):** **Version 2.14 – Fix für Python-JS-Promise-Fehler, überlappende Cache-Buttons & doppeltes `(Premium)`-Stimmen-Label (nach Konrads Settings-Screenshots):**
+  - **Python-Engine (`PythonRunnerService.swift`):** `window.runPythonPayload` ist `async` und gab ein JavaScript-`Promise` an `WKWebView.evaluateJavaScript` zurück, was zu *„Ergebnis der JavaScript-Ausführung: Nicht unterstützter Typ“* führte. Mit `void window.runPythonPayload(...); true;` nimmt WebKit den Aufruf fehlerfrei entgegen und empfängt das Ergebnis sauber über `pyBridge.postMessage`.
+  - **Python-Buttons in den Einstellungen (`SettingsView.swift`):** „Für Offline vorladen“ / „Offline testen“ und „Cache leeren“ sauber durch `Spacer()` und `.fixedSize()` in zwei klar getrennten Kapseln getrennt – keine Überlappung mehr.
+  - **Stimmen-Name (`VoiceService.swift`):** Hängt `(Premium)` / `(Erweitert)` nur an, wenn iOS den Qualitätszusatz nicht bereits im Stimmnamen führt (behebt *„Anna (Premium) (Premium)“*).
 - **2026-12-06 17:37 (Konrad, mit Gemini/Antigravity):** **Version 2.13 – Flaches, variables Hell-/Dunkel-/Tinted-App-Icon ohne Farbverlauf:**
   - **Kein Farbverlauf / kein KI-Glow:** Alle Verläufe und Schatten aus App-Icon und `FoundationBrandGlyph` entfernt – pure, messerscharfe geometrische Flächen.
   - **Variabel nach Systemmodus (`AppIcon.appiconset`):** Native iOS-AppIcon-Varianten angelegt – **Heller Modus (`AppIcon.png`)** mit reinem weißen Hintergrund (`#FFFFFF`) & schwarzem Symbol (`#111113`), **Dunkler Modus (`AppIcon-Dark.png`)** mit tiefem dunklem Hintergrund (`#0B0B0D`) & weißem Symbol (`#F5F5F7`) sowie **Tinted (`AppIcon-Tinted.png`)** für eingefärbte Homescreens. `FoundationBrandGlyph` in `SettingsView.swift` passt sich analog an Hell/Dunkel an.
@@ -85,6 +89,10 @@
 
 ## Verlauf
 
+- **2.14 – 2026-12-06 17:39 (Konrad, mit Gemini/Antigravity)** Bugfixes für Python-Engine-Ausführung, Einstellungs-Buttons & Stimmen-Anzeige:
+  - **Python-Engine (`PythonRunnerService.swift`):** Behebt *„Ergebnis der JavaScript-Ausführung: Nicht unterstützter Typ“* beim Ausführen/Vorladen durch `void window.runPythonPayload(...); true;` statt Promise-Rückgabe an `evaluateJavaScript` + prüft `result.succeeded` beim Vorladen.
+  - **Einstellungen & Stimme (`SettingsView.swift`, `VoiceService.swift`):** Trennt „Für Offline vorladen“ / „Offline testen“ und „Cache leeren“ überlappungsfrei mit `Spacer()` & `.fixedSize()`; verhindert doppeltes „Anna (Premium) (Premium)“.
+  - **Geprüft:** Schnelltest **103/103 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) mit 0 Fehlern und 0 Warnungen.
 - **2.13 – 2026-12-06 17:37 (Konrad, mit Gemini/Antigravity)** Flaches, variables App-Icon (Hell, Dunkel & Tinted) ohne Farbverlauf:
   - **Native Hell-/Dunkel-/Tinted-Icons (`AppIcon.appiconset`):** Reines Weiß mit schwarzem Symbol im Hellmodus, tiefes Dunkel mit weißem Symbol im Dunkelmodus, plus `tinted`-Variante – komplett flach ohne Verläufe oder Schatten; `FoundationBrandGlyph` in `SettingsView.swift` entsprechend angepasst.
   - **Geprüft:** Schnelltest **103/103 Tests (`ALLES OK`)**, Simulator-Build & echter iOS-Geräte-Build (Release, Team `8ZPMUB2DH7`) inkl. Asset-Catalog-Kompilierung mit 0 Fehlern und 0 Warnungen.
