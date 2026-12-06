@@ -96,11 +96,10 @@ Thema: Kurze Beschreibung der aktuellen Aufgabe
 
 1. **Sperre prüfen & setzen (Abschnitt 0)**, sobald ein Remote existiert. Danach `PLAN.md` lesen.
 2. Ändern. Bei Oberflächen `DESIGN.md` beachten.
-3. **Prüfen:**
-   - Schnelltest (ohne Xcode): `swiftc Shared/ChatCore.swift Checks/main.swift -o /tmp/chatcheck && /tmp/chatcheck` → muss mit „ALLES OK“ enden.
-   - Bauen: `xcodebuild -project FoundationAI.xcodeproj -scheme FoundationAI -configuration Debug -destination 'generic/platform=iOS Simulator' build` und Release-Geräte-Build `-destination 'generic/platform=iOS' -allowProvisioningUpdates`.
-   - Oberflächen im Simulator ansehen (iPhone **und** iPhone Duo, hell und dunkel). **Nie** `xcrun simctl io … screenConfig power` im Duo-Simulator.
-   - `~/Library/Logs/DiagnosticReports` auf neue Absturzberichte prüfen.
+3. **Schlank prüfen (Token-Sparen – verbindlicher Standard seit 2026-12-06, Konrad):**
+   - **Genau 1× Schnelltest** (wenn Logik betroffen): `swiftc Shared/ChatCore.swift Checks/main.swift -o /tmp/chatcheck && /tmp/chatcheck` → muss mit „ALLES OK“ enden.
+   - **Genau 1× Bauen** (keine doppelten Debug-+Release-+Xcode-Builds): z. B. `xcodebuild -project FoundationAI.xcodeproj -scheme FoundationAI -configuration Debug -destination 'generic/platform=iOS' -allowProvisioningUpdates build` (oder ein einzelner Build über Xcode).
+   - **Kein automatischer Simulator-Start & keine Screenshots/Bildanalyse im Normalfall!** Max und Konrad testen direkt auf ihren echten Geräten und melden konkretes Feedback. **Nur auf ausdrückliche Nachfrage** (z. B. *„mach mal Screenshots im Duo-Simulator“*) Simulatoren booten und Screenshots erstellen (**nie** `xcrun simctl io … screenConfig power` im Duo-Simulator).
    - **Ehrlich sagen**, was nur am echten iPhone / iPhone Duo prüfbar ist (echtes Apple-Intelligence-Streaming, Antwortqualität auf Deutsch, Modell-Latenz).
 4. Version hochzählen (`MARKETING_VERSION`), Eintrag in `PROJEKT.md` (Verlauf, mit Datum + Uhrzeit + Max/Konrad).
 5. `PLAN.md` aktualisieren, `AKTIV.lock` löschen, klar auf Deutsch committen & pushen.

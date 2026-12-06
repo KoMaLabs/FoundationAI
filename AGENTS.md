@@ -13,6 +13,6 @@ Alle Regeln, der Soll-Zustand der App und die Arbeitsweise stehen in **`KI-ANLEI
 Was ansteht und wo neue Ideen hinkommen: **`PLAN.md`**.
 Ganze Projektgeschichte und Entscheidungen: `PROJEKT.md`. Design-Regeln: `DESIGN.md`.
 
-Antworte Max und Konrad immer auf Deutsch mit korrekten Umlauten und in einfacher Sprache. Feature-Änderungen immer auf allen unterstützten Apple-Geräten mitziehen (iPhone, iPhone Duo, iPad, MacBook) und im Protokoll mit Datum, Uhrzeit und Person (Max/Konrad) festhalten.
+Antworte Max und Konrad immer auf Deutsch mit korrekten Umlauten und in einfacher Sprache. Feature-Änderungen immer auf allen unterstützten Apple-Geräten mitziehen (iPhone, iPhone Duo, iPad, MacBook) und im Protokoll mit Datum, Uhrzeit und Person (Max/Konrad) festhalten. **Schlank prüfen (Token-Sparen):** Standardmäßig nur 1× Schnelltest + 1× bauen – keine doppelten Builds, keine Simulatoren/Screenshots (nur auf ausdrückliche Nachfrage; Max & Konrad prüfen direkt am Gerät).
 
 **Wichtig bei diesem Projekt:** Apples On-Device-Sprachmodell (`FoundationModels` / `SystemLanguageModel`) läuft lokal nur auf einem **echten Gerät mit Apple Intelligence** (z. B. iPhone Duo, iPhone 15 Pro+, iPhone 16/17/18-Serie, Apple-Silicon-iPad/Mac) – im iOS-Simulator ist das Modell nicht verfügbar (dort greift nur ein klar gekennzeichneter Simulator-Vorschaumodus). Sag Max/Konrad am Ende immer ehrlich, was nur am echten Gerät prüfbar ist.

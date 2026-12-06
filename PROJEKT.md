@@ -11,6 +11,7 @@
 - Aufbau, Git-Arbeitsweise, Signierung (`Config/Signing.xcconfig`, Personal Team `8ZPMUB2DH7`, `de.komalabs.*`) und KI-Anleitungen (`AKTIV.lock`, `KI-ANLEITUNG.md`, `PLAN.md`, `PROJEKT.md`, `DESIGN.md`, `Checks/main.swift`) direkt nach dem bewährten komaLabs-Muster aus `DresdnerLinien` und `Bildschirmzeit`.
 
 ## Entscheidungen
+- **2026-12-06 21:31 (Konrad, mit Gemini/Antigravity):** **Schlankes Prüf-Vorgehen (Token-Sparen) in `KI-ANLEITUNG.md`, `CLAUDE.md` & `AGENTS.md`:** Standardmäßig nur noch 1× Schnelltest + 1× Build (keine doppelten Builds, keine automatischen Simulatoren/Screenshots; Screenshots nur auf ausdrückliche Nachfrage).
 - **2026-12-06 17:57 (Konrad, mit Gemini/Antigravity):** **Version 2.17 – Bodenständige, konkrete Welcome-Vorschläge ohne KI-Poesie-Drift:**
   - **Ursache:** Bei `temperature: 0.85` und dem Wunsch „originell/spielerisch“ driftete Apples 3B-Modell in absurde Kalenderspruch-Poesie (*„Sonntags-Check im Schatten“*, *„wie ein Fluss, der sich selbst kennt“*) und überschrieb dabei die gute Überschrift sowie das nützliche *„Zu [Thema] weiterdenken“*.
   - **Hybrid-Lösung (`Shared/ChatCore.swift`, `FoundationAIService.swift`, `ChatStore.swift`):**

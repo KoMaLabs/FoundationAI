@@ -18,9 +18,9 @@ Sagt Max oder Konrad nur **„fahre fort“**, dann: Sperre prüfen/setzen → *
 
 - Antworte Max und Konrad auf Deutsch mit korrekten Umlauten, einfache Sprache.
 - Zuerst `KI-ANLEITUNG.md`, dann `PLAN.md`; `PROJEKT.md` für Entscheidungen/Historie (nach jeder Festlegung dort nachtragen – mit **Datum + Uhrzeit** und **wer** es veranlasst hat: `Max` oder `Konrad`). Für Oberflächen gilt `DESIGN.md`.
-- Feature-Änderungen immer auf **iPhone, iPhone Duo, iPad und Apple-Silicon-MacBook** mitziehen. Jede Oberflächen-Änderung auch im iPhone-Duo-Simulator prüfen.
+- Feature-Änderungen immer auf **iPhone, iPhone Duo, iPad und Apple-Silicon-MacBook** mitziehen.
+- **Schlank prüfen (Token-Sparen):** Nach Änderungen genau **1× Schnelltest** (falls Logik geändert) und **1× bauen** – keine doppelten Builds, keine Simulatoren und keine Screenshots im Normalfall (Max & Konrad testen direkt am Gerät und geben Feedback; Screenshots nur auf ausdrückliche Nachfrage).
 - Kern des Projekts: **100 % offline, 100 % privat, direkt mit Apples On-Device-Foundation-Model** (`SystemLanguageModel`). Nie heimlich Cloud-Requests oder Tracking einbauen.
 - Reine Logik (Chat-Datenmodell, Kontextfenster-Kürzung, Titel-Erzeugung, Markdown-Block-Zerlegung, Suche) steht in `Shared/ChatCore.swift` ohne UI-/FoundationModels-Imports und hat Tests in `Checks/main.swift`. Neue Logik bekommt dort einen Test.
 - Signierung kommt aus `Config/Signing.xcconfig` (gemeinsam, komaLabs) und optional `Config/Local.xcconfig` (persönlich, nicht im Repo) – nie unter „Signing & Capabilities“ in Xcode ändern.
-- Im iPhone-Duo-Simulator NIE `xcrun simctl io … screenConfig power` benutzen (SpringBoard stürzt dauerhaft ab).
-- Nach Änderungen: Schnelltest (siehe README) und einmal bauen.
+- Im iPhone-Duo-Simulator (falls auf Nachfrage genutzt) NIE `xcrun simctl io … screenConfig power` benutzen (SpringBoard stürzt dauerhaft ab).
