@@ -2,12 +2,14 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-06, Version 2.19 – Python-Engine-Hänger behoben + 7-Feature-Update & macOS-App)
+## Übergabe (Stand 2026-12-07, Version 2.20 – Eingabefeld-Autoscroll beim Einsprechen & flüssiges Scrollen beim Generieren)
 
 **Wo wir stehen:**
-- **Version 2.19** behebt den Python-Start-Hänger (*„Startet Python-Engine…“* → dauerhaftes *„Python führt gerade schon ein Skript aus“*): Ein Backtick im Python-Kommentar innerhalb des JS-Template-Literals blockierte `pageReady` per JS-SyntaxError. Behoben, direkt in Apples JavaScriptCore (`jsc`) verifiziert und mit Timeouts, `WKNavigationDelegate`-Recovery, `window.onerror` sowie einem **„Abbrechen“**-Knopf dauerhaft abgesichert (iOS, iPhone Duo, iPad & macOS).
-- **Version 2.18** brachte alle 7 Wunsch-Features: `🔒 Lokal` / `🔒 Lokal · 🌐 Web`-Fußzeile, nativer Offline-LaTeX-Renderer, rollende „Ganze Seite“-Screenshots + PDF-Export, automatische Bilderstellung per Chat-Anfrage, temporäre Chats, mehrstufiger Nachdenkmodus & native macOS-App.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.19) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.20** löst zwei wichtige Alltags-Komfortpunkte auf iPhone, iPhone Duo, iPad & MacBook:
+  1. **Eingabefeld bleibt beim Einsprechen immer unten am aktuellen Text (`ComposerTextInput`):** Eigenes mehrzeiliges Eingabefeld (nativ `UITextView` auf iOS, `ScrollView`/`TextField` auf macOS), das bis zu 6 Zeilen sauber mitwächst und ab der Maximalhöhe beim In-App-Mikrofon wie auch beim Tastatur-Diktat den Bildausschnitt automatisch am neuesten Textende unten hält (inkl. sauberem Stopp der Aufnahme beim Antippen zum Bearbeiten).
+  2. **Butterweiches, nutzerrespektierendes Scrollen beim Generieren (`ChatAutoScrollTracker`, `ChatView`, `ChatStore`):** Beim Live-Streaming wird das Scrollen nicht mehr bei jedem Token gegen den Finger zurückgerissen – sobald du nach oben scrollst, bleibst du ruhig an genau deiner Lesestelle stehen (mit dezentem schwebendem `↓`-Knopf zum Zurückspringen). Gleichzeitig drosselt `ChatStore` die Streaming-UI-Updates auf flüssige ~22 Hz ohne Seitenleisten-Neusortierung auf jedem Token.
+- **Version 2.19** behob den Python-Start-Hänger (*„Startet Python-Engine…“* → `isBusy`-Deadlock) inkl. Timeouts & „Abbrechen“-Knopf.
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.20) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone, iPhone Duo, iPad & Apple-Silicon-MacBook installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -16,7 +18,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.19 auf echten Geräten prüfen (Python-Ausführung & „Abbrechen“-Knopf, LaTeX-Formeln in Chat & Titeln, rollende „Ganze Seite“-Screenshots, automatische Bilderstellung über Image Playground, temporäre Chats, Nachdenkmodus-Fähigkeit am echten Gerät unter *System- & Modell-Details*, `🔒 Lokal · 🌐 Web`-Fußzeile & native macOS-App) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.20 auf echten Geräten prüfen (langes Einsprechen über > 6 Zeilen mit automatischem Mitscrollen im Eingabefeld, flüssiges Hochscrollen & Stehenbleiben während laufender Textgenerierung samt `↓`-Knopf, sowie Python-Ausführung & v2.18-Features) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -26,6 +28,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.20** Eingabefeld-Autoscroll beim Einsprechen (`ComposerTextInput` auf iOS & macOS hält den neuesten gesprochenen Text ab Maximalhöhe 6 Zeilen immer unten sichtbar) sowie butterweiches, nutzerrespektierendes Scrollen während laufender Textgenerierung (`ChatAutoScrollTracker` mit `onScrollPhaseChange`/`onScrollGeometryChange`, ~22-Hz-Streaming-Drosselung in `ChatStore` & dezenter `↓`-Liquid-Glass-Knopf) (Konrad, 2026-12-07).
 - **2.19** Python-Engine-Hänger (*„Startet Python-Engine…“* / `isBusy`-Deadlock) behoben: Backtick-SyntaxError im JS-Template-Literal entfernt (in JavaScriptCore verifiziert), plus Start-/Laufzeit-Timeouts, `WKNavigationDelegate`-Recovery, `window.onerror` & „Abbrechen“-Knopf (Konrad, 2026-12-06).
 - **2.18** Alle 7 Wunsch-Features umgesetzt: `🔒 Lokal` / `🔒 Lokal · 🌐 Web`-Fußzeile, nativer 100-%-Offline-LaTeX-Renderer im Chat & in Chat-Titeln (`LatexMathParser`, `LatexMathFormatter`, `MathFormulaView`), native rollende „Ganze Seite“-Screenshots (`UIScreenshotServiceDelegate` + PDF-Export), automatische Bilderstellung per Chat-Anfrage (`ImageGenerationIntentDetector` → `imagePlaygroundSheet`), temporäre Chats (`isTemporary`), mehrstufiger Nachdenkmodus (nativ iOS/macOS 27 `ContextOptions.ReasoningLevel` + strukturierter Fallback) und native macOS-App (Multiplatform-Target, `PlatformBridge`, Mac-Menüleiste & Sandbox-Entitlements) (Konrad, 2026-12-06).
 - **2.17** Startbildschirm-Vorschläge sachlich & bodenständig umgebaut: sprachlich saubere Überschriften, stabiles *„Zu [Thema] weiterdenken“* auf Slot 1, ein sachlicher On-Device-KI-Folgevorschlag (`temperature: 0.30` + Anti-Poesie-Filter) auf Slot 2 & rotierender Alltags-Pool (Konrad, 2026-12-06).

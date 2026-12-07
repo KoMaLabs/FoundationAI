@@ -552,6 +552,48 @@ let deepInstructions = InstructionComposer.compose(
 )
 check(deepInstructions.contains("Nachdenkmodus (Tief"), "Nachdenkmodus ergänzt klare Anweisung im System-Prompt")
 
+// 23. Sanftes, nutzerrespektierendes Auto-Scrollen während KI-Streaming (v2.20)
+let distBottomInset = ChatAutoScrollTracker.computeDistanceFromBottom(
+    contentHeight: 1000,
+    containerHeight: 800,
+    contentOffsetY: 290,
+    bottomInset: 90
+)
+check(abs(distBottomInset) < 0.01, "Abstand zum unteren Rand bei iOS Safe-Area-Inset genau 0")
+let distNoInset = ChatAutoScrollTracker.computeDistanceFromBottom(
+    contentHeight: 1000,
+    containerHeight: 650,
+    contentOffsetY: 350,
+    bottomInset: 0
+)
+check(abs(distNoInset) < 0.01, "Abstand zum unteren Rand ohne Bottom-Inset (macOS) genau 0")
+let distScrolledUp = ChatAutoScrollTracker.computeDistanceFromBottom(
+    contentHeight: 1000,
+    containerHeight: 800,
+    contentOffsetY: 90,
+    bottomInset: 90
+)
+check(abs(distScrolledUp - 200) < 0.01, "Hochgescrollter Abstand wird exakt berechnet (200 pt)")
+
+var scrollTracker = ChatAutoScrollTracker()
+check(scrollTracker.isPinnedToBottom, "Scroll-Tracker startet am unteren Rand angepinnt")
+// Streaming wächst um 24 pt ohne Nutzer-Interaktion → bleibt angepinnt & darf sanft folgen
+scrollTracker.didScrollGeometryChange(previousOffsetY: 290, newOffsetY: 290, newDistanceFromBottom: 24, isUserScrolling: false)
+check(scrollTracker.isPinnedToBottom, "Wachsender Streaming-Text ohne Geste entkoppelt NICHT")
+check(scrollTracker.shouldAutoScrollOnStreamingUpdate(isUserScrolling: false), "Folgt wachsendem Text, wenn angepinnt und nicht gescrollt wird")
+check(!scrollTracker.shouldAutoScrollOnStreamingUpdate(isUserScrolling: true), "Während aktiver Touch-Geste wird NIEMALS auto-gescrollt")
+// Nutzer scrollt nach oben → sofort entkoppelt, bleibt an Lesestelle stehen
+scrollTracker.didScrollGeometryChange(previousOffsetY: 290, newOffsetY: 240, newDistanceFromBottom: 74, isUserScrolling: true)
+check(!scrollTracker.isPinnedToBottom, "Nach-oben-Scrollen löst Auto-Scroll sofort")
+scrollTracker.didFinishUserScroll(distanceFromBottom: 180)
+check(!scrollTracker.isPinnedToBottom, "Nach Loslassen weiter oben bleibt der Chat an der Lesestelle")
+check(scrollTracker.shouldShowScrollToBottomButton, "Zeigt dezenten Nach-unten-Knopf bei > 90 pt Abstand")
+check(!scrollTracker.shouldAutoScrollOnStreamingUpdate(isUserScrolling: false), "Kein Auto-Scroll während weiterer Tokens, solange Nutzer oben liest")
+// Nutzer scrollt bewusst wieder ganz nach unten → folgt wieder sanft
+scrollTracker.didFinishUserScroll(distanceFromBottom: 10)
+check(scrollTracker.isPinnedToBottom, "Zurück am unteren Rand folgt der Chat wieder automatisch")
+check(!scrollTracker.shouldShowScrollToBottomButton, "Nach-unten-Knopf verschwindet am unteren Rand")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

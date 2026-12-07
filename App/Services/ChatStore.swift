@@ -645,6 +645,8 @@ final class ChatStore {
             if shouldNotifyBackground {
                 _ = await BackgroundCompletionService.shared.requestNotificationPermissionIfNeeded()
             }
+            var lastPublishedPartial = ""
+            var lastPublishTime: CFAbsoluteTime = 0
             do {
                 let outcome = try await self.service.streamReply(
                     conversationID: conversationID,
@@ -665,7 +667,17 @@ final class ChatStore {
                         self.generationPhase = phase
                     }
                 ) { partial in
-                    self.generationPhase = .thinking
+                    guard partial != lastPublishedPartial else { return }
+                    let now = CFAbsoluteTimeGetCurrent()
+                    // Ersten Text sofort zeigen (0 ms), danach auf ~22 Hz drosseln,
+                    // damit Scrollen & Layout während langer Antworten butterweich bleiben.
+                    let isFirstChunk = lastPublishedPartial.isEmpty
+                    guard isFirstChunk || (now - lastPublishTime) >= 0.045 else { return }
+                    lastPublishedPartial = partial
+                    lastPublishTime = now
+                    if self.generationPhase != .thinking {
+                        self.generationPhase = .thinking
+                    }
                     self.updateAssistantMessage(
                         conversationID: conversationID,
                         messageID: assistantMessageID,
@@ -674,7 +686,8 @@ final class ChatStore {
                         duration: nil,
                         referencedTitles: nil,
                         webSources: nil,
-                        charts: nil
+                        charts: nil,
+                        touchUpdatedAt: false
                     )
                 }
 
@@ -793,7 +806,8 @@ final class ChatStore {
         duration: Double?,
         referencedTitles: [String]?,
         webSources: [WebSource]?,
-        charts: [ChartSpec]?
+        charts: [ChartSpec]?,
+        touchUpdatedAt: Bool = true
     ) {
         guard let cIdx = conversations.firstIndex(where: { $0.id == conversationID }),
               let mIdx = conversations[cIdx].messages.firstIndex(where: { $0.id == messageID }) else {
@@ -813,7 +827,9 @@ final class ChatStore {
         if let charts {
             conversations[cIdx].messages[mIdx].charts = charts
         }
-        conversations[cIdx].updatedAt = Date()
+        if touchUpdatedAt {
+            conversations[cIdx].updatedAt = Date()
+        }
     }
 
     // MARK: - Lokale Persistenz

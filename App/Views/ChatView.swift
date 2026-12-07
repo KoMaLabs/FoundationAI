@@ -39,7 +39,17 @@ struct ChatView: View {
     @State private var toastMessage: String?
     @State private var alertMessage: String?
 
-    @FocusState private var composerFocused: Bool
+    @State private var composerFocused: Bool = false
+
+    @State private var scrollTracker = ChatAutoScrollTracker()
+    @State private var chatScrollPhase: ScrollPhase = .idle
+    @State private var latestScrollSnapshot = ChatScrollGeometrySnapshot(offsetY: 0, contentHeight: 0, distanceFromBottom: 0)
+    @State private var lastStreamingAutoScrollTime: CFAbsoluteTime = 0
+    @State private var ignoreScrollGeometryUntil: CFAbsoluteTime = 0
+
+    private var isUserScrollingChat: Bool {
+        chatScrollPhase == .interacting || chatScrollPhase == .decelerating
+    }
 
     private var conversation: ChatConversation {
         store.activeConversation ?? ChatConversation()
@@ -543,13 +553,99 @@ struct ChatView: View {
                 .frame(maxWidth: .infinity)
             }
             .interactiveKeyboardDismissIfSupported()
-            .onChange(of: messages.count) { _, _ in
+            .onScrollPhaseChange { oldPhase, newPhase in
+                chatScrollPhase = newPhase
+                if newPhase == .interacting {
+                    ignoreScrollGeometryUntil = 0
+                }
+                let wasUserScrolling = (oldPhase == .interacting || oldPhase == .decelerating)
+                if wasUserScrolling && newPhase == .idle {
+                    scrollTracker.didFinishUserScroll(
+                        distanceFromBottom: Double(latestScrollSnapshot.distanceFromBottom)
+                    )
+                }
+            }
+            .onScrollGeometryChange(for: ChatScrollGeometrySnapshot.self) { geo in
+                let distance = ChatAutoScrollTracker.computeDistanceFromBottom(
+                    contentHeight: Double(geo.contentSize.height),
+                    containerHeight: Double(geo.containerSize.height),
+                    contentOffsetY: Double(geo.contentOffset.y),
+                    bottomInset: Double(geo.contentInsets.bottom)
+                )
+                return ChatScrollGeometrySnapshot(
+                    offsetY: geo.contentOffset.y,
+                    contentHeight: geo.contentSize.height,
+                    distanceFromBottom: CGFloat(distance)
+                )
+            } action: { oldSnapshot, newSnapshot in
+                latestScrollSnapshot = newSnapshot
+
+                let now = CFAbsoluteTimeGetCurrent()
+                if isUserScrollingChat || now >= ignoreScrollGeometryUntil {
+                    scrollTracker.didScrollGeometryChange(
+                        previousOffsetY: Double(oldSnapshot.offsetY),
+                        newOffsetY: Double(newSnapshot.offsetY),
+                        newDistanceFromBottom: Double(newSnapshot.distanceFromBottom),
+                        isUserScrolling: isUserScrollingChat
+                    )
+                }
+
+                // Nur wenn der Nutzer am unteren Rand geblieben ist und NICHT selbst scrollt,
+                // sanft und gedrosselt (~8×/s) mit dem wachsenden Streaming-Text mitgehen.
+                if store.isGenerating,
+                   newSnapshot.contentHeight > oldSnapshot.contentHeight + 1,
+                   scrollTracker.shouldAutoScrollOnStreamingUpdate(isUserScrolling: isUserScrollingChat),
+                   (now - lastStreamingAutoScrollTime) >= 0.12 {
+                    lastStreamingAutoScrollTime = now
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if scrollTracker.shouldShowScrollToBottomButton {
+                    Button {
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                        scrollTracker.pinToBottom()
+                        ignoreScrollGeometryUntil = CFAbsoluteTimeGetCurrent() + 0.35
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                        }
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.text)
+                            .frame(width: 38, height: 38)
+                            .glassEffect(.regular.interactive(), in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 12)
+                    .transition(.scale(scale: 0.85).combined(with: .opacity))
+                    .accessibilityLabel("Nach unten scrollen")
+                }
+            }
+            .animation(.easeInOut(duration: 0.18), value: scrollTracker.shouldShowScrollToBottomButton)
+            .onChange(of: conversation.id) { _, _ in
+                scrollTracker.pinToBottom()
+                ignoreScrollGeometryUntil = CFAbsoluteTimeGetCurrent() + 0.30
+                proxy.scrollTo("bottom-anchor", anchor: .bottom)
+            }
+            .onChange(of: messages.last?.id) { _, _ in
+                scrollTracker.pinToBottom()
+                ignoreScrollGeometryUntil = CFAbsoluteTimeGetCurrent() + 0.35
                 withAnimation(.easeOut(duration: 0.25)) {
                     proxy.scrollTo("bottom-anchor", anchor: .bottom)
                 }
             }
-            .onChange(of: messages.last?.text) { _, _ in
-                proxy.scrollTo("bottom-anchor", anchor: .bottom)
+            .onChange(of: store.isGenerating) { wasGenerating, isNowGenerating in
+                if wasGenerating && !isNowGenerating,
+                   scrollTracker.isPinnedToBottom,
+                   !isUserScrollingChat {
+                    ignoreScrollGeometryUntil = CFAbsoluteTimeGetCurrent() + 0.30
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    }
+                }
             }
         }
     }
@@ -737,22 +833,24 @@ struct ChatView: View {
 
                     // Großzügige Liquid-Glass-Eingabekapsel
                     HStack(alignment: .bottom, spacing: 6) {
-                        TextField(
-                            store.voice.isRecording ? "Ich höre zu…" : composerPlaceholder,
+                        ComposerTextInput(
                             text: $draft,
-                            axis: .vertical
+                            isFocused: $composerFocused,
+                            placeholder: store.voice.isRecording ? "Ich höre zu…" : composerPlaceholder,
+                            isVoiceRecording: store.voice.isRecording,
+                            maxLines: 6,
+                            onBeginEditing: {
+                                if store.voice.isRecording {
+                                    let final = store.voice.stopRecording()
+                                    if !final.isEmpty {
+                                        draft = final
+                                    }
+                                }
+                            },
+                            onSubmit: {
+                                submitDraft()
+                            }
                         )
-                        .lineLimit(1...6)
-                        .focused($composerFocused)
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                        .foregroundStyle(theme.text)
-                        .padding(.leading, 16)
-                        .padding(.vertical, 12)
-                        .submitLabel(.send)
-                        .onSubmit {
-                            submitDraft()
-                        }
 
                         // Dezenter, gut treffbarer Globus-Schalter (38×38 pt)
                         Button {
@@ -1789,4 +1887,10 @@ private struct MinimalContextHint: View {
         .padding(.vertical, 10)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
+}
+
+private struct ChatScrollGeometrySnapshot: Equatable {
+    let offsetY: CGFloat
+    let contentHeight: CGFloat
+    let distanceFromBottom: CGFloat
 }

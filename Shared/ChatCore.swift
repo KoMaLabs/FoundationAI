@@ -3966,3 +3966,66 @@ public enum ImageGenerationIntentDetector {
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
+
+// MARK: - Sanftes, nutzerrespektierendes Auto-Scrollen während KI-Streaming
+
+/// Entscheidet zuverlässig, ob der Chatverlauf beim Live-Streaming automatisch mitwandern darf
+/// oder ob der Nutzer bewusst nach oben gescrollt hat und an seiner Lesestelle bleiben möchte.
+public struct ChatAutoScrollTracker: Equatable, Sendable {
+    public private(set) var isPinnedToBottom: Bool = true
+    public private(set) var distanceFromBottom: Double = 0
+
+    public init(isPinnedToBottom: Bool = true) {
+        self.isPinnedToBottom = isPinnedToBottom
+    }
+
+    /// Berechnet den verbleibenden Abstand bis zum unteren Ende des Scroll-Inhalts
+    /// (konsistent auf iOS mit Safe-Area-Insets wie auch auf macOS).
+    public static func computeDistanceFromBottom(
+        contentHeight: Double,
+        containerHeight: Double,
+        contentOffsetY: Double,
+        bottomInset: Double
+    ) -> Double {
+        let visibleBottom = contentOffsetY + containerHeight - bottomInset
+        return max(0, contentHeight - visibleBottom)
+    }
+
+    public mutating func didScrollGeometryChange(
+        previousOffsetY: Double,
+        newOffsetY: Double,
+        newDistanceFromBottom: Double,
+        isUserScrolling: Bool
+    ) {
+        distanceFromBottom = max(0, newDistanceFromBottom)
+
+        // Jedes aktive Nach-oben-Scrollen (Touch, Trackpad oder Mausrad) löst die Bindung sofort,
+        // sobald der Nutzer sich merklich vom unteren Rand entfernt.
+        if (previousOffsetY - newOffsetY) > 4.0 && distanceFromBottom > 12.0 {
+            isPinnedToBottom = false
+            return
+        }
+
+        if isUserScrolling && distanceFromBottom > 24.0 {
+            isPinnedToBottom = false
+        }
+    }
+
+    public mutating func didFinishUserScroll(distanceFromBottom: Double) {
+        self.distanceFromBottom = max(0, distanceFromBottom)
+        // Erst wenn der Nutzer bewusst wieder ganz unten ankommt, folgt der Chat wieder automatisch.
+        isPinnedToBottom = self.distanceFromBottom <= 28.0
+    }
+
+    public mutating func pinToBottom() {
+        isPinnedToBottom = true
+    }
+
+    public func shouldAutoScrollOnStreamingUpdate(isUserScrolling: Bool) -> Bool {
+        isPinnedToBottom && !isUserScrolling && distanceFromBottom > 4.0
+    }
+
+    public var shouldShowScrollToBottomButton: Bool {
+        !isPinnedToBottom && distanceFromBottom > 90.0
+    }
+}
