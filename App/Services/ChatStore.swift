@@ -444,13 +444,13 @@ final class ChatStore {
                 conversations[idx].didAutoRename = true
             }
         } else if !conversations[idx].didAutoRename && !conversations[idx].isTemporary {
-            conversations[idx].title = "Offline-Bild"
+            conversations[idx].title = "Erstelltes Bild"
             conversations[idx].didAutoRename = true
         }
 
         let reply = ChatMessage(
             role: .assistant,
-            text: "Dein Bild wurde lokal auf dem Gerät erstellt. Du kannst es direkt antippen oder unten in Fotos sichern.",
+            text: "Dein Bild wurde mit Apple Image Playground erstellt. Du kannst es direkt antippen oder unten in Fotos sichern.",
             attachments: [attachment]
         )
         conversations[idx].messages.append(reply)

@@ -193,8 +193,8 @@ struct SettingsView: View {
                             value: store.diagnostics.supportsNativeReasoning ? "Nativ (iOS/macOS 27)" : "Strukturiert (Prompt-Modus)"
                         )
                         DiagnosticRow(
-                            label: "Offline-Bilder",
-                            value: supportsImagePlayground ? "Image Playground bereit" : "Nur auf kompatiblem Gerät"
+                            label: "Bilderstellung",
+                            value: supportsImagePlayground ? "Image Playground (lokal nach Modell-Download)" : "Nur auf kompatiblem Gerät"
                         )
                         DiagnosticRow(
                             label: "Offline-Diktat",

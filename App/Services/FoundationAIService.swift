@@ -79,6 +79,11 @@ struct StreamReplyOutcome: Sendable {
     let charts: [ChartSpec]
 }
 
+struct PythonAIAssistResult: Sendable {
+    let code: String
+    let note: String
+}
+
 enum FoundationAIError: LocalizedError {
     case unavailable(String)
     case guardrailBlocked
@@ -1123,6 +1128,167 @@ final class FoundationAIService: @unchecked Sendable {
             return collapsed
         }
         return String(collapsed.prefix(maxLength)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    #if !targetEnvironment(simulator) && canImport(FoundationModels)
+    @Generable
+    struct GeneratedPythonAssist {
+        @Guide(description: "Vollständiger, sofort ausführbarer Python-3-Code ohne Markdown-Backticks. Nutze Standard-Python, numpy und matplotlib.pyplot mit plt.show() für Grafiken.")
+        var code: String
+        @Guide(description: "Sehr kurze deutsche Erklärung in maximal 1 Satz (bis 110 Zeichen), was korrigiert oder erstellt wurde.")
+        var note: String
+    }
+    #endif
+
+    /// Korrigiert fehlerhaften Python-Code 100 % lokal direkt für den Python-Playground.
+    func fixPythonCode(code: String, errorMessage: String) async throws -> PythonAIAssistResult {
+        let trimmedCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedError = errorMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        #if !targetEnvironment(simulator) && canImport(FoundationModels)
+        guard case .available = SystemLanguageModel.default.availability else {
+            throw FoundationAIError.unavailable("Das lokale Apple-Modell ist gerade nicht verfügbar.")
+        }
+
+        let instructions = """
+        Du bist ein präziser Python-3-Debugging-Assistent, der vollständig lokal auf einem Apple-Gerät läuft.
+        Regeln:
+        - Repariere den Python-Code so, dass der gemeldete Fehler vollständig behoben ist und der Code sofort in Pyodide (Python 3 mit Standardbibliothek, numpy, matplotlib.pyplot, pandas, scipy, sympy, Pillow) läuft.
+        - Beende Grafiken mit plt.show().
+        - Gib im Feld `code` ausschließlich den vollständigen, korrigierten Python-Code ohne ```-Markierungen zurück.
+        - Beschreibe im Feld `note` in einem kurzen deutschen Satz, was genau repariert wurde.
+        """
+
+        let prompt = """
+        Fehlerhafter Python-Code:
+        \(trimmedCode)
+
+        Fehlermeldung:
+        \(String(trimmedError.prefix(900)))
+
+        Bitte repariere genau diese Fehlerstelle und liefere den vollständigen ausführbaren Code.
+        """
+
+        let session = LanguageModelSession(model: .default, instructions: instructions)
+        let options = GenerationOptions(temperature: 0.2)
+
+        do {
+            let response = try await session.respond(
+                to: prompt,
+                generating: GeneratedPythonAssist.self,
+                options: options
+            )
+            let cleaned = PythonCodeSanitizer.extractCode(fromAIResponse: response.content.code)
+            let note = response.content.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else {
+                throw FoundationAIError.failed("Die KI hat keinen reparierten Code geliefert.")
+            }
+            return PythonAIAssistResult(
+                code: cleaned,
+                note: note.isEmpty ? "Fehlerstelle wurde mit lokaler KI korrigiert." : note
+            )
+        } catch {
+            // Fallback auf freien Text, falls strukturiertes @Generable am langen Code scheitert
+            let fallbackSession = LanguageModelSession(model: .default, instructions: instructions)
+            let textReply = try await fallbackSession.respond(
+                to: prompt + "\n\nAntworte mit einem einzigen ```python ... ``` Codeblock.",
+                options: options
+            )
+            let cleaned = PythonCodeSanitizer.extractCode(fromAIResponse: textReply.content)
+            guard !cleaned.isEmpty else {
+                throw mapModelError(error)
+            }
+            return PythonAIAssistResult(
+                code: cleaned,
+                note: "Code wurde mit lokaler KI korrigiert."
+            )
+        }
+        #else
+        // Simulator-Fallback: Deterministische Selbstheilung versuchen und transparent melden.
+        let sanitized = PythonCodeSanitizer.sanitize(trimmedCode)
+        if sanitized != trimmedCode && !sanitized.isEmpty {
+            return PythonAIAssistResult(
+                code: sanitized,
+                note: "Typische Syntaxfehler automatisch bereinigt (im Simulator läuft kein echtes Apple-Modell)."
+            )
+        }
+        throw FoundationAIError.unavailable("KI-Fehlerkorrektur nutzt Apples lokales Sprachmodell und steht nur auf einem echten Apple-Intelligence-Gerät zur Verfügung.")
+        #endif
+    }
+
+    /// Erstellt oder erweitert Python-Code direkt im Playground anhand einer kurzen deutschen Beschreibung.
+    func generateOrEditPythonCode(instruction: String, currentCode: String) async throws -> PythonAIAssistResult {
+        let trimmedGoal = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedGoal.isEmpty else {
+            throw FoundationAIError.failed("Bitte beschreibe kurz, was der Python-Code tun soll.")
+        }
+        let trimmedCode = currentCode.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        #if !targetEnvironment(simulator) && canImport(FoundationModels)
+        guard case .available = SystemLanguageModel.default.availability else {
+            throw FoundationAIError.unavailable("Das lokale Apple-Modell ist gerade nicht verfügbar.")
+        }
+
+        let instructions = """
+        Du schreibst sauberen, sofort ausführbaren Python-3-Code für einen lokalen Playground (Pyodide mit Standardbibliothek, numpy, matplotlib.pyplot, pandas, scipy, sympy, Pillow).
+        Regeln:
+        - Nutze einfache, gut lesbare Datenstrukturen (flache Listen) und drucke wichtige Ergebnisse übersichtlich mit print(...).
+        - Wenn eine Grafik oder ein Diagramm sinnvoll oder gewünscht ist, nutze matplotlib.pyplot mit deutschen Achsenbeschriftungen, Gitterlinien und plt.show().
+        - Gib im Feld `code` ausschließlich den vollständigen, ausführbaren Python-Code ohne ```-Markierungen zurück.
+        - Beschreibe im Feld `note` in einem kurzen deutschen Satz, was erstellt oder geändert wurde.
+        """
+
+        let prompt: String
+        if trimmedCode.isEmpty {
+            prompt = "Schreibe ein komplettes, ausführbares Python-3-Skript für folgende Aufgabe:\n\(trimmedGoal)"
+        } else {
+            prompt = """
+            Bestehender Python-Code:
+            \(trimmedCode)
+
+            Gewünschte Änderung bzw. Erweiterung:
+            \(trimmedGoal)
+
+            Gib den vollständigen aktualisierten Python-Code zurück.
+            """
+        }
+
+        let session = LanguageModelSession(model: .default, instructions: instructions)
+        let options = GenerationOptions(temperature: 0.25)
+
+        do {
+            let response = try await session.respond(
+                to: prompt,
+                generating: GeneratedPythonAssist.self,
+                options: options
+            )
+            let cleaned = PythonCodeSanitizer.extractCode(fromAIResponse: response.content.code)
+            let note = response.content.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else {
+                throw FoundationAIError.failed("Die KI hat keinen Code erstellt.")
+            }
+            return PythonAIAssistResult(
+                code: cleaned,
+                note: note.isEmpty ? "Python-Code mit lokaler KI aktualisiert." : note
+            )
+        } catch {
+            let fallbackSession = LanguageModelSession(model: .default, instructions: instructions)
+            let textReply = try await fallbackSession.respond(
+                to: prompt + "\n\nAntworte mit einem einzigen ```python ... ``` Codeblock.",
+                options: options
+            )
+            let cleaned = PythonCodeSanitizer.extractCode(fromAIResponse: textReply.content)
+            guard !cleaned.isEmpty else {
+                throw mapModelError(error)
+            }
+            return PythonAIAssistResult(
+                code: cleaned,
+                note: "Python-Code mit lokaler KI erstellt."
+            )
+        }
+        #else
+        throw FoundationAIError.unavailable("KI-Code-Erstellung nutzt Apples lokales Sprachmodell und steht nur auf einem echten Apple-Intelligence-Gerät zur Verfügung.")
+        #endif
     }
 
     // MARK: - Simulator-Vorschau (nutzt bereits echte Live-Websuche, wenn online!)

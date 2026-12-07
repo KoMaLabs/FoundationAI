@@ -66,15 +66,26 @@ struct StylePickerView: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                         .multilineTextAlignment(.leading)
 
-                                    Text(preset.exampleSnippet)
-                                        .font(.caption)
-                                        .foregroundStyle(theme.secondaryText)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .multilineTextAlignment(.leading)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(theme.secondarySurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        if !preset.examplePrompt.isEmpty {
+                                            Text(preset.examplePrompt)
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(theme.secondaryText.opacity(0.85))
+                                                .fixedSize(horizontal: false, vertical: true)
+                                                .multilineTextAlignment(.leading)
+                                        }
+
+                                        Text(preset.exampleSnippet)
+                                            .font(.caption)
+                                            .foregroundStyle(theme.text.opacity(0.82))
+                                            .lineSpacing(2)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 9)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(theme.secondarySurface.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 }
                                 .padding(16)
                                 .background(theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

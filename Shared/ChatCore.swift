@@ -874,6 +874,7 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
     public let name: String
     public let subtitle: String
     public let detailDescription: String
+    public let examplePrompt: String
     public let exampleSnippet: String
     public let symbol: String
     public let systemInstructions: String
@@ -884,6 +885,7 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         name: String,
         subtitle: String,
         detailDescription: String,
+        examplePrompt: String = "",
         exampleSnippet: String,
         symbol: String,
         systemInstructions: String,
@@ -893,6 +895,7 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         self.name = name
         self.subtitle = subtitle
         self.detailDescription = detailDescription
+        self.examplePrompt = examplePrompt
         self.exampleSnippet = exampleSnippet
         self.symbol = symbol
         self.systemInstructions = systemInstructions
@@ -903,8 +906,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: "general",
         name: "Allgemein",
         subtitle: "Ausgewogener Alltags-Assistent",
-        detailDescription: "Antwortet natürlich, klar strukturiert und ausgewogen – weder zu kurz noch zu lang. Ideal für alle normalen Fragen, Rezepte, Planung und Recherche.",
-        exampleSnippet: "Beispiel: Verständliche Erklärung in 1–2 kurzen Absätzen plus Stichpunkte bei Bedarf.",
+        detailDescription: "Antwortet natürlich, klar strukturiert und ausgewogen – weder zu knapp noch ausschweifend. Ideal für normale Fragen, Alltag, Planung und Erklärungen.",
+        examplePrompt: "Frage: „Was ist der Unterschied zwischen SSD und HDD?“",
+        exampleSnippet: "„Eine SSD nutzt Flash-Speicher und startet System und Apps in wenigen Sekunden. Eine HDD arbeitet mit drehenden Magnetscheiben – sie ist langsamer, bietet aber mehr Speicher fürs Geld.\n• Alltag & Apps: SSD\n• Günstiges Archiv: HDD“",
         symbol: "bubble.left.and.text.bubble.right",
         systemInstructions: """
         Du bist ein ruhiger, hilfreicher und ehrlicher KI-Assistent, der vollständig offline direkt auf dem Apple-Gerät des Nutzers läuft.
@@ -943,8 +947,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: "concise",
         name: "Kurz & präzise",
         subtitle: "2–4 Sätze, null Fülltext",
-        detailDescription: "Streicht Einleitungen, Höflichkeitsfloskeln und lange Erklärungen. Liefert sofort das Ergebnis in 2 bis 4 Sätzen oder knappen Stichpunkten.",
-        exampleSnippet: "Beispiel: „SSD = Flash-Speicher, sehr schnell. HDD = Magnetscheibe, günstiger pro TB.“",
+        detailDescription: "Streicht Einleitungen, Höflichkeitsfloskeln und lange Erklärungen. Liefert sofort den Kern in 2 bis 4 knappen Zeilen.",
+        examplePrompt: "Frage: „Was ist der Unterschied zwischen SSD und HDD?“",
+        exampleSnippet: "„SSD: Flash-Speicher, sehr schnell, lautlos.\nHDD: Magnetscheibe, langsamer, günstiger pro TB.\nFazit: SSD fürs System, HDD für große Backups.“",
         symbol: "bolt",
         systemInstructions: """
         Du bist ein extrem präziser Offline-Assistent auf dem Gerät des Nutzers.
@@ -983,8 +988,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: "tutor",
         name: "Lernhelfer",
         subtitle: "Schrittweise verstehen mit Beispielen",
-        detailDescription: "Erklärt neue Themen langsam Schritt für Schritt mit anschaulichen Alltagsvergleichen, fasst die Kernidee zusammen und stellt bei Bedarf eine kurze Verständnisfrage.",
-        exampleSnippet: "Beispiel: „Stell dir Strom wie Wasser in einem Schlauch vor … Merksatz am Ende.“",
+        detailDescription: "Erklärt neue Themen geduldig Schritt für Schritt mit anschaulichen Alltagsvergleichen, fasst die Kernidee als Merksatz zusammen und hilft beim Verstehen.",
+        examplePrompt: "Frage: „Was ist der Unterschied zwischen SSD und HDD?“",
+        exampleSnippet: "„Stell dir eine HDD wie einen Plattenspieler vor: Ein Lesekopf muss erst zur richtigen Stelle fahren. Eine SSD ist wie ein beleuchtetes Regal – jedes Buch ist sofort greifbar.\nMerksatz: Mechanik = günstig, Flash = blitzschnell.“",
         symbol: "graduationcap",
         systemInstructions: """
         Du bist ein geduldiger Lernhelfer auf Deutsch.
@@ -1023,8 +1029,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: "editor",
         name: "Text-Feinschliff",
         subtitle: "Umformulieren, kürzen & korrigieren",
-        detailDescription: "Arbeitet wie ein Redakteur: Korrigiert Rechtschreibung, glättet holprige Sätze und passt den Ton an (locker oder sachlich). Zeigt erst die fertige Fassung, dann kurz die Änderungen.",
-        exampleSnippet: "Beispiel: Erst deine fertige E-Mail, darunter 2–3 Punkte, was verbessert wurde.",
+        detailDescription: "Arbeitet wie ein Redakteur: Korrigiert Rechtschreibung, glättet holprige Sätze und passt den Ton an. Zeigt erst die fertige Fassung, dann kurz die Änderungen.",
+        examplePrompt: "Entwurf: „Ich schaffe es heute leider nicht mehr wegen zu viel Arbeit.“",
+        exampleSnippet: "„Heute schaffe ich es leider nicht mehr – ich melde mich morgen Vormittag bei dir.“\n• Verbessert: kürzer, freundlicher Abschluss, konkretes Zeitfenster.",
         symbol: "pencil.and.outline",
         systemInstructions: """
         Du bist ein präziser deutscher Text-Redakteur.
@@ -1063,8 +1070,9 @@ public struct AssistantPreset: Identifiable, Sendable, Equatable {
         id: "brainstorm",
         name: "Brainstorming",
         subtitle: "Frische Ideen & ungewöhnliche Blickwinkel",
-        detailDescription: "Denkt bewusst breiter und kreativer: Sortiert vielfältige Vorschläge nach Kategorien, meidet abgedroschene Standard-Tipps und ergänzt eine überraschende Alternative.",
-        exampleSnippet: "Beispiel: 6 geordnete Ideen + 1 unkonventionelle „Wildcard“-Idee.",
+        detailDescription: "Denkt bewusst breiter und kreativer: Sortiert vielfältige Vorschläge nach Kategorien, meidet Standard-Tipps und ergänzt eine überraschende Alternative.",
+        examplePrompt: "Frage: „Ideen für einen regnerischen Sonntag?“",
+        exampleSnippet: "„Gemütlich: 1. Neues Rezept testen · 2. Fotos sortieren\nAktiv: 3. Schwimmbad · 4. Museum\nWildcard: 30-Minuten-Wohnzimmer-Verkostung mit drei fremden Tees.“",
         symbol: "wand.and.stars",
         systemInstructions: """
         Du bist ein kreativer Ideengeber auf Deutsch.
@@ -4296,6 +4304,34 @@ public enum PythonCodeSanitizer {
 
         guard !prepends.isEmpty else { return code }
         return prepends.joined(separator: "\n") + "\n" + code
+    }
+
+    /// Extrahiert ausführbaren Python-Code aus einer KI-Antwort (bevorzugt ```python-Blöcke,
+    /// alternativ ersten Fenced-Codeblock oder bereinigten Volltext) und bereinigt ihn direkt.
+    public static func extractCode(fromAIResponse response: String) -> String {
+        let normalized = response
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let patterns = [
+            #"(?s)```(?:python|py)\s*\n(.*?)```"#,
+            #"(?s)```[a-zA-Z0-9_-]*\s*\n(.*?)```"#
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let ns = normalized as NSString
+                if let match = regex.firstMatch(in: normalized, range: NSRange(location: 0, length: ns.length)),
+                   match.numberOfRanges >= 2 {
+                    let extracted = ns.substring(with: match.range(at: 1))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !extracted.isEmpty {
+                        return sanitize(extracted)
+                    }
+                }
+            }
+        }
+        return sanitize(normalized)
     }
 
     private static func matches(_ pattern: String, in text: String) -> Bool {

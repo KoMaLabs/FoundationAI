@@ -641,6 +641,23 @@ let detectedPkgs = PythonPackageCatalog.detectInstalledIDs(fromCachedFileNames: 
 ])
 check(detectedPkgs == Set(["numpy", "scikit-learn", "pyyaml"]), "Cache-Erkennung identifiziert geladene .whl-Dateien exakt (inkl. Groß-/Kleinschreibung)")
 
+// 25. Konkrete Stil-Beispiele & Python-KI-Code-Extraktion (v2.22)
+check(AssistantPreset.all.allSatisfy { !$0.examplePrompt.isEmpty && !$0.exampleSnippet.isEmpty }, "Alle 5 Antwort-Stile haben eine konkrete Beispiel-Frage und Beispiel-Antwort")
+check(AssistantPreset.general.exampleSnippet.contains("SSD") && AssistantPreset.concise.exampleSnippet.contains("SSD") && AssistantPreset.tutor.exampleSnippet.contains("SSD"), "Allgemein, Kurz & präzise und Lernhelfer vergleichen dieselbe Beispiel-Frage für maximalen Kontrast")
+
+let aiMarkdownPythonReply = """
+Hier ist der korrigierte Code:
+```python
+numpy as np
+print(np.mean([2, 4, 6]))
+plt.show
+```
+Ich habe das fehlende import ergänzt.
+"""
+let extractedAI = PythonCodeSanitizer.extractCode(fromAIResponse: aiMarkdownPythonReply)
+check(extractedAI.contains("import numpy as np") && extractedAI.contains("plt.show()"), "KI-Antwort mit Markdown-Codeblock wird sauber extrahiert und sofort bereinigt")
+check(!extractedAI.contains("Hier ist der korrigierte Code"), "Begleittext außerhalb des Python-Blocks wird nicht in den Editor übernommen")
+
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")
 } else {

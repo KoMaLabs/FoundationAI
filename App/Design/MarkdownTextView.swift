@@ -314,6 +314,7 @@ struct PythonOutputPanel: View {
     @Environment(\.theme) private var theme
     let result: PythonExecutionResult
     let hapticsEnabled: Bool
+    var isFixingWithAI: Bool = false
     var onSavedToast: ((String) -> Void)?
     var onFixWithAI: (() -> Void)?
 
@@ -407,14 +408,25 @@ struct PythonOutputPanel: View {
 
                 if let onFixWithAI {
                     Button(action: onFixWithAI) {
-                        Label("Fehler von KI korrigieren lassen", systemImage: "wand.and.stars")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.accentButtonForeground)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(theme.accent, in: Capsule())
+                        HStack(spacing: 6) {
+                            if isFixingWithAI {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .tint(theme.accentButtonForeground)
+                            } else {
+                                Image(systemName: "wand.and.stars")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            Text(isFixingWithAI ? "KI korrigiert…" : "Fehler von KI korrigieren lassen")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(theme.accentButtonForeground)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(theme.accent, in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .disabled(isFixingWithAI)
                 }
             }
 

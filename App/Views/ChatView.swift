@@ -251,13 +251,6 @@ struct ChatView: View {
                             Label("Temporärer Chat", systemImage: "eye.slash")
                         }
 
-                        Button {
-                            pendingReferenceIDs = conversation.linkedConversationIDs
-                            showReferencePicker = true
-                        } label: {
-                            Label("Anderen Chat referenzieren", systemImage: "link")
-                        }
-
                         Menu {
                             Button {
                                 store.assignConversation(conversation.id, toProject: nil)
@@ -284,18 +277,6 @@ struct ChatView: View {
                         showStylePicker = true
                     } label: {
                         Label("Antwort-Stil: \(store.activePreset.name)", systemImage: "sparkles")
-                    }
-
-                    Button {
-                        let next: ReasoningLevelPreference = store.preferences.reasoningLevel.isEnabled ? .off : .on
-                        store.updatePreferences { $0.reasoningLevel = next }
-                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                        showToast(next.isEnabled ? "Nachdenkmodus aktiviert" : "Nachdenkmodus aus")
-                    } label: {
-                        Label(
-                            store.preferences.reasoningLevel.isEnabled ? "Nachdenkmodus: An" : "Nachdenkmodus",
-                            systemImage: store.preferences.reasoningLevel.isEnabled ? "checkmark" : "brain"
-                        )
                     }
 
                     if !messages.isEmpty {
@@ -460,7 +441,13 @@ struct ChatView: View {
             ImagePreviewSheet(attachment: att, hapticsEnabled: store.preferences.hapticsEnabled)
         }
         .sheet(isPresented: $showPythonScratchpad) {
-            PythonScratchpadView(hapticsEnabled: store.preferences.hapticsEnabled)
+            PythonScratchpadView(
+                hapticsEnabled: store.preferences.hapticsEnabled,
+                canUseLocalAI: store.diagnostics.status.canChat,
+                onSendToChat: { prompt in
+                    store.sendMessage(prompt)
+                }
+            )
         }
         .sheet(isPresented: $showStylePicker) {
             StylePickerView(
@@ -667,36 +654,6 @@ struct ChatView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // Aktive Nachdenkmodus-Pille direkt über dem Composer (einfach An/Aus)
-            if store.preferences.reasoningLevel.isEnabled {
-                HStack(spacing: 8) {
-                    Image(systemName: "brain.head.profile.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.accent)
-                    Text("Nachdenkmodus aktiv")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.text)
-
-                    Button {
-                        store.updatePreferences { $0.reasoningLevel = .off }
-                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(theme.secondaryText)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Nachdenkmodus ausschalten")
-                }
-                .padding(.leading, 13)
-                .padding(.trailing, 7)
-                .padding(.vertical, 6)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-
             if !pendingAttachments.isEmpty || !pendingReferenceIDs.isEmpty {
                 PendingAttachmentStrip(
                     attachments: pendingAttachments,
@@ -757,7 +714,10 @@ struct ChatView: View {
                         Button {
                             triggerImagePlayground()
                         } label: {
-                            Label("Bild erstellen", systemImage: "wand.and.stars")
+                            Label(
+                                store.network.isOnline ? "Bild erstellen" : "Bild erstellen (ggf. Internet nötig)",
+                                systemImage: "wand.and.stars"
+                            )
                         }
 
                         Button {
@@ -767,18 +727,6 @@ struct ChatView: View {
                         }
 
                         Divider()
-
-                        Button {
-                            let next: ReasoningLevelPreference = store.preferences.reasoningLevel.isEnabled ? .off : .on
-                            store.updatePreferences { $0.reasoningLevel = next }
-                            AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                            showToast(next.isEnabled ? "Nachdenkmodus aktiviert" : "Nachdenkmodus aus")
-                        } label: {
-                            Label(
-                                store.preferences.reasoningLevel.isEnabled ? "Nachdenkmodus: An" : "Nachdenkmodus",
-                                systemImage: store.preferences.reasoningLevel.isEnabled ? "checkmark" : "brain"
-                            )
-                        }
 
                         Menu {
                             ForEach(WebSearchMode.allCases) { mode in
@@ -826,41 +774,65 @@ struct ChatView: View {
                             }
                         )
 
-                        // Dezenter, gut treffbarer Globus-Schalter (38×38 pt)
-                        Button {
-                            handleGlobeTap()
-                        } label: {
-                            Image(systemName: globeSymbol)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(globeColor)
-                                .frame(width: 38, height: 38)
-                                .background(
-                                    store.network.isOnline && store.preferences.webSearchMode == .always
-                                        ? theme.accentSoft
-                                        : Color.clear,
-                                    in: Circle()
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.bottom, 5)
-                        .accessibilityLabel("Websuche umschalten")
+                        // Kompakte Schalter-Gruppe in der Eingabeleiste: Nachdenkmodus, Websuche & Mikrofon
+                        HStack(spacing: 2) {
+                            // Kompakter Nachdenkmodus-Schalter (genau wie das Globus-Symbol)
+                            Button {
+                                toggleReasoningMode()
+                            } label: {
+                                Image(systemName: store.preferences.reasoningLevel.isEnabled ? "brain.head.profile.fill" : "brain")
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(
+                                        store.preferences.reasoningLevel.isEnabled
+                                            ? theme.accent
+                                            : theme.secondaryText.opacity(0.65)
+                                    )
+                                    .frame(width: 34, height: 38)
+                                    .background(
+                                        store.preferences.reasoningLevel.isEnabled
+                                            ? theme.accentSoft
+                                            : Color.clear,
+                                        in: Circle()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(store.preferences.reasoningLevel.isEnabled ? "Nachdenkmodus ausschalten" : "Nachdenkmodus einschalten")
 
-                        // Großzügiger Mikrofon-Knopf (38×38 pt)
-                        Button {
-                            toggleVoiceRecording()
-                        } label: {
-                            Image(systemName: store.voice.isRecording ? "stop.fill" : "mic")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(store.voice.isRecording ? .white : theme.secondaryText)
-                                .frame(width: 38, height: 38)
-                                .background(
-                                    store.voice.isRecording ? theme.danger : Color.clear,
-                                    in: Circle()
-                                )
+                            // Dezenter Globus-Schalter
+                            Button {
+                                handleGlobeTap()
+                            } label: {
+                                Image(systemName: globeSymbol)
+                                    .font(.body.weight(.medium))
+                                    .foregroundStyle(globeColor)
+                                    .frame(width: 34, height: 38)
+                                    .background(
+                                        store.network.isOnline && store.preferences.webSearchMode == .always
+                                            ? theme.accentSoft
+                                            : Color.clear,
+                                        in: Circle()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Websuche umschalten")
+
+                            // Mikrofon-Knopf
+                            Button {
+                                toggleVoiceRecording()
+                            } label: {
+                                Image(systemName: store.voice.isRecording ? "stop.fill" : "mic")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(store.voice.isRecording ? .white : theme.secondaryText)
+                                    .frame(width: 34, height: 38)
+                                    .background(
+                                        store.voice.isRecording ? theme.danger : Color.clear,
+                                        in: Circle()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(store.voice.isRecording ? "Aufnahme beenden" : "Einsprechen")
                         }
-                        .buttonStyle(.plain)
                         .padding(.bottom, 5)
-                        .accessibilityLabel(store.voice.isRecording ? "Aufnahme beenden" : "Einsprechen")
 
                         // Einziger Senden- / Stopp-Knopf (40×40 pt)
                         if store.isGenerating {
@@ -919,6 +891,7 @@ struct ChatView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: hasSendablePayload)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: store.voice.isRecording)
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: store.voice.isSpeaking)
+        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: store.preferences.reasoningLevel)
     }
 
     // MARK: - Helfer & Aktionen
@@ -946,6 +919,13 @@ struct ChatView: View {
         case .auto: return theme.secondaryText
         case .off: return theme.secondaryText.opacity(0.35)
         }
+    }
+
+    private func toggleReasoningMode() {
+        let next: ReasoningLevelPreference = store.preferences.reasoningLevel.isEnabled ? .off : .on
+        store.updatePreferences { $0.reasoningLevel = next }
+        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+        showToast(next.isEnabled ? "Nachdenkmodus aktiv" : "Nachdenkmodus aus")
     }
 
     private func handleGlobeTap() {
@@ -984,12 +964,15 @@ struct ChatView: View {
 
     private func triggerImagePlayground(concept: String? = nil, originalUserPrompt: String? = nil) {
         if supportsImagePlayground {
+            if !store.network.isOnline {
+                showToast("Image Playground: offline nur nach Apple-Modell-Download verfügbar")
+            }
             let resolved = (concept ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
             imagePlaygroundConcept = resolved
             pendingImageUserPrompt = originalUserPrompt
             showImagePlayground = true
         } else {
-            alertMessage = "Bilderstellung über Apple Image Playground ist nur auf echten Geräten mit aktivierter Apple Intelligence verfügbar."
+            alertMessage = "Bilderstellung über Apple Image Playground ist nur auf kompatiblen Apple-Intelligence-Geräten verfügbar und erfordert einmalig den Download der Apple-Bildmodelle über WLAN."
         }
     }
 
@@ -1015,11 +998,13 @@ struct ChatView: View {
            let extractedConcept = ImageGenerationIntentDetector.extractImageConcept(from: prompt) {
             if supportsImagePlayground {
                 AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                showToast("Bilderstellung wird gestartet…")
+                if store.network.isOnline {
+                    showToast("Bilderstellung wird gestartet…")
+                }
                 triggerImagePlayground(concept: extractedConcept, originalUserPrompt: prompt)
                 return
             } else {
-                alertMessage = "Bilderstellung über Apple Image Playground ist auf diesem Gerät bzw. im Simulator nicht verfügbar."
+                alertMessage = "Bilderstellung über Apple Image Playground ist nur auf kompatiblen Apple-Intelligence-Geräten verfügbar und erfordert einmalig den Download der Apple-Bildmodelle über WLAN."
                 return
             }
         }
