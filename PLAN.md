@@ -2,14 +2,18 @@
 
 Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen in `KI-ANLEITUNG.md` (Abschnitt 7). Details zu Erledigtem in `PROJEKT.md`.
 
-## Übergabe (Stand 2026-12-07, Version 2.20 – Eingabefeld-Autoscroll beim Einsprechen & flüssiges Scrollen beim Generieren)
+## Übergabe (Stand 2026-12-07, Version 2.21 – Zuverlässige Python-Selbstheilung, Vollbild-Zoom für alle Bilder & Python-Paketmanager)
 
 **Wo wir stehen:**
-- **Version 2.20** löst zwei wichtige Alltags-Komfortpunkte auf iPhone, iPhone Duo, iPad & MacBook:
-  1. **Eingabefeld bleibt beim Einsprechen immer unten am aktuellen Text (`ComposerTextInput`):** Eigenes mehrzeiliges Eingabefeld (nativ `UITextView` auf iOS, `ScrollView`/`TextField` auf macOS), das bis zu 6 Zeilen sauber mitwächst und ab der Maximalhöhe beim In-App-Mikrofon wie auch beim Tastatur-Diktat den Bildausschnitt automatisch am neuesten Textende unten hält (inkl. sauberem Stopp der Aufnahme beim Antippen zum Bearbeiten).
-  2. **Butterweiches, nutzerrespektierendes Scrollen beim Generieren (`ChatAutoScrollTracker`, `ChatView`, `ChatStore`):** Beim Live-Streaming wird das Scrollen nicht mehr bei jedem Token gegen den Finger zurückgerissen – sobald du nach oben scrollst, bleibst du ruhig an genau deiner Lesestelle stehen (mit dezentem schwebendem `↓`-Knopf zum Zurückspringen). Gleichzeitig drosselt `ChatStore` die Streaming-UI-Updates auf flüssige ~22 Hz ohne Seitenleisten-Neusortierung auf jedem Token.
-- **Version 2.19** behob den Python-Start-Hänger (*„Startet Python-Engine…“* → `isBusy`-Deadlock) inkl. Timeouts & „Abbrechen“-Knopf.
-- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.20) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
+- **Version 2.21** behebt Konrads 3 zentrale Python- & Bild-Interaktionspunkte (iPhone, iPhone Duo, iPad & MacBook):
+  1. **Python-Selbstheilung & Zuverlässigkeit (`PythonCodeSanitizer`, `PythonRunnerService`):** Repariert typische 3B-Syntaxfehler automatisch **vor** dem Laden & Ausführen (`numpy as np` → `import numpy as np`, fehlende Standard-Imports für `plt`/`np`/`pd`/`math`/`sympy`/`scipy`/`PIL`, `.split="=")` → `.split("=")`, `plt.show` → `plt.show()`, typografische Anführungszeichen & Unicode-Minus), ergänzt eine eingebaute Offline-`seaborn`-Kompatibilitätsschicht und startet die Python-Engine bei iOS-Hintergrund-Neustarts einmalig automatisch neu.
+  2. **Anklickbare Vollbild-Ansicht mit Zoom für alle Bilder & Grafiken (`ImagePreviewSheet`, `RawImageLightboxSheet`, `ZoomableImageCanvas`):** Jede Python-Grafik, jedes native Diagramm (`ChartCardView`) sowie hochgeladene & Image-Playground-Bilder lassen sich jetzt direkt aus dem Chat im Vollbild öffnen – mit klassischem **Pinch-to-Zoom (1×–5×)**, **Doppel-Tipp-Zoom (1× ↔ 2,5×)**, **Verschieben**, **Herunterwischen zum Schließen**, Sichern in Fotos und Teilen.
+  3. **Großer Python-Modul-Manager in den Einstellungen (`PythonPackageCatalog`, `PythonPackagesView`, `SettingsView`):** Das 1-Klick-Basis-Paket lädt jetzt **7 Standard-Module** (`NumPy`, `Matplotlib`, `Pillow`, `pandas`, `SciPy`, `SymPy`, `SQLite 3`); unter *Einstellungen → Python-Engine & Module → Module* lassen sich **17 verifizierte Pyodide-Module** (inkl. `scikit-learn`, `statsmodels`, `NetworkX`, `Shapely`, `scikit-image`, `OpenCV`, `BeautifulSoup 4`, `PyYAML`, `NLTK`, `mpmath`) gezielt einzeln oder komplett für den Flugmodus vorladen.
+  4. **Nachdenkmodus vereinfacht (`ReasoningLevelPreference`, `ChatView`, `SettingsView`, `FoundationAIService`):** Kein Stufen-Menü mehr – schlicht **Aus** oder **An** (immer maximale Nachdenktiefe `.deep` + abwärtskompatible Übernahme früherer Stufen).
+  5. **Saubere Markdown-Tabelle (`MarkdownTableCard`):** Durchgehendes Kopfzeilen-Band hinter dem gesamten Grid statt gefleckter Einzelzellen (`GridRow.background`-Bug behoben), ruhige gleichmäßige Datenzeilen ohne abgeschnittene rechte Spalte (`Regen` / `100 %`).
+  6. **Ganze-Seite-Screenshot repariert (`RollingScreenshotService`, `MarkdownTextView`, `ChartCardView`):** Rendert den gesamten Chat ungekürzt mit `.fixedSize`, exportfähigen Codeblöcken/Diagrammen, sauberem Seitenhintergrund, Top-Ausrichtung und `rectInCurrentPage = .zero` (kein Herauszoomen mit schwarzen Seitenbalken mehr).
+- **Version 2.20** brachte Eingabefeld-Autoscroll beim Einsprechen (`ComposerTextInput`) und butterweiches, nutzerrespektierendes Scrollen während laufender Textgenerierung (`ChatAutoScrollTracker`).
+- **GitHub `KoMaLabs/FoundationAI` ist live:** Alle Versionen (1.0 → 2.21) sind gepusht; die `AKTIV.lock`-Ampel ist aktiv.
 - **Sofort auf echtem iPhone, iPhone Duo, iPad & Apple-Silicon-MacBook installierbar:** Läuft direkt mit dem kostenlosen komaLabs-Team (`8ZPMUB2DH7`).
 
 ## In Arbeit
@@ -18,7 +22,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Als Nächstes (von Max/Konrad freigegeben – von oben nach unten, ein Punkt pro „fahre fort“)
 
-1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.20 auf echten Geräten prüfen (langes Einsprechen über > 6 Zeilen mit automatischem Mitscrollen im Eingabefeld, flüssiges Hochscrollen & Stehenbleiben während laufender Textgenerierung samt `↓`-Knopf, sowie Python-Ausführung & v2.18-Features) – gefundene Bugs oder Wünsche hier ergänzen.
+1. **Praxistest auf Konrads & Max' iPhone Duo + Apple-Silicon-Mac:** Version 2.21 auf echten Geräten prüfen (Python-Auto-Heal bei 3B-Skripten, Anklicken & Pinch-/Doppel-Tipp-Zoom + Herunterwischen auf Python-Grafiken, Diagrammen & Fotos, manueller Modul-Download unter *Einstellungen → Python-Engine & Module → Module*, sowie Eingabefeld-Autoscroll & flüssiges Scrollen beim Generieren) – gefundene Bugs oder Wünsche hier ergänzen.
 
 ## Ideen (noch nicht freigegeben – erst gemeinsam besprechen)
 
@@ -28,6 +32,7 @@ Arbeitsliste für alle KIs (Claude, Gemini) und für Max/Konrad. Regeln stehen i
 
 ## Erledigt (Kurzliste – Details in PROJEKT.md)
 
+- **2.21** Python-Selbstheilung (`PythonCodeSanitizer` + Offline-`seaborn`-Shim + automatischer WebKit-Retry), anklickbare Vollbild-Ansicht mit Pinch-/Doppel-Tipp-Zoom & Herunterwischen für alle Python-Grafiken, Diagramme & Fotos (`ZoomableImageCanvas`), Python-Modul-Manager mit 17 Modulen (7er-Basis-Paket + Einzel-Download, `PythonPackagesView`), vereinfachter Nachdenkmodus (**An/Aus** mit maximaler Tiefe), saubere Markdown-Tabelle ohne gefleckte Zellen & reparierter „Ganze Seite“-Screenshot (`RollingScreenshotService`) (Konrad, 2026-12-07).
 - **2.20** Eingabefeld-Autoscroll beim Einsprechen (`ComposerTextInput` auf iOS & macOS hält den neuesten gesprochenen Text ab Maximalhöhe 6 Zeilen immer unten sichtbar) sowie butterweiches, nutzerrespektierendes Scrollen während laufender Textgenerierung (`ChatAutoScrollTracker` mit `onScrollPhaseChange`/`onScrollGeometryChange`, ~22-Hz-Streaming-Drosselung in `ChatStore` & dezenter `↓`-Liquid-Glass-Knopf) (Konrad, 2026-12-07).
 - **2.19** Python-Engine-Hänger (*„Startet Python-Engine…“* / `isBusy`-Deadlock) behoben: Backtick-SyntaxError im JS-Template-Literal entfernt (in JavaScriptCore verifiziert), plus Start-/Laufzeit-Timeouts, `WKNavigationDelegate`-Recovery, `window.onerror` & „Abbrechen“-Knopf (Konrad, 2026-12-06).
 - **2.18** Alle 7 Wunsch-Features umgesetzt: `🔒 Lokal` / `🔒 Lokal · 🌐 Web`-Fußzeile, nativer 100-%-Offline-LaTeX-Renderer im Chat & in Chat-Titeln (`LatexMathParser`, `LatexMathFormatter`, `MathFormulaView`), native rollende „Ganze Seite“-Screenshots (`UIScreenshotServiceDelegate` + PDF-Export), automatische Bilderstellung per Chat-Anfrage (`ImageGenerationIntentDetector` → `imagePlaygroundSheet`), temporäre Chats (`isTemporary`), mehrstufiger Nachdenkmodus (nativ iOS/macOS 27 `ContextOptions.ReasoningLevel` + strukturierter Fallback) und native macOS-App (Multiplatform-Target, `PlatformBridge`, Mac-Menüleiste & Sandbox-Entitlements) (Konrad, 2026-12-06).

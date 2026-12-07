@@ -18,11 +18,11 @@ enum ChatPDFRenderer {
         project: ChatProject?,
         theme: AppTheme,
         width: CGFloat = 420,
-        minPageHeight: CGFloat = 760
+        minPageHeight: CGFloat = 400
     ) -> RenderResult? {
         guard !conversation.messages.isEmpty else { return nil }
 
-        let targetWidth = min(max(width, 360), 760)
+        let targetWidth = min(max(width, 360), 560)
         let content = ChatPDFExportDocumentView(
             conversation: conversation,
             project: project,
@@ -39,39 +39,57 @@ enum ChatPDFRenderer {
             return nil
         }
 
+        let bgCGColor: CGColor = {
+            if theme.isDark {
+                return CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+            }
+            return CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        }()
+
         var firstPageSize = CGSize(width: targetWidth, height: minPageHeight)
         let maxSinglePageHeight: CGFloat = 13_500
 
         renderer.render { measuredSize, drawInContext in
             let pageWidth = ceil(max(targetWidth, measuredSize.width))
-            let totalHeight = ceil(max(minPageHeight, measuredSize.height))
+            let contentHeight = ceil(max(1, measuredSize.height))
+            let totalHeight = ceil(max(minPageHeight, contentHeight))
 
             if totalHeight <= maxSinglePageHeight {
                 var box = CGRect(origin: .zero, size: CGSize(width: pageWidth, height: totalHeight))
                 firstPageSize = box.size
                 guard let ctx = CGContext(consumer: consumer, mediaBox: &box, nil) else { return }
                 ctx.beginPDFPage(nil)
+                ctx.setFillColor(bgCGColor)
+                ctx.fill(box)
+                ctx.saveGState()
+                // CoreGraphics-PDF hat Ursprung unten links: Inhalt sauber oben bündig zeichnen!
+                let topAlignOffset = max(0, totalHeight - contentHeight)
+                if topAlignOffset > 0 {
+                    ctx.translateBy(x: 0, y: topAlignOffset)
+                }
                 drawInContext(ctx)
+                ctx.restoreGState()
                 ctx.endPDFPage()
                 ctx.closePDF()
             } else {
-                // Extrem lange Chats sauber auf mehrere hohe Seiten aufteilen (PDF-Limit ~14.400 pt)
+                // Extrem lange Chats sauber auf mehrere Seiten aufteilen (PDF-Limit ~14.400 pt)
                 let sliceHeight: CGFloat = 7_000
-                let pageCount = Int(ceil(totalHeight / sliceHeight))
+                let pageCount = Int(ceil(contentHeight / sliceHeight))
                 var initialBox = CGRect(origin: .zero, size: CGSize(width: pageWidth, height: sliceHeight))
                 firstPageSize = initialBox.size
                 guard let ctx = CGContext(consumer: consumer, mediaBox: &initialBox, nil) else { return }
 
                 for pageIndex in 0..<pageCount {
-                    let remaining = totalHeight - CGFloat(pageIndex) * sliceHeight
+                    let remaining = contentHeight - CGFloat(pageIndex) * sliceHeight
                     let currentHeight = min(sliceHeight, remaining)
                     var pageBox = CGRect(origin: .zero, size: CGSize(width: pageWidth, height: currentHeight))
                     let boxData = Data(bytes: &pageBox, count: MemoryLayout<CGRect>.size)
                     let pageInfo = [kCGPDFContextMediaBox as String: boxData] as CFDictionary
                     ctx.beginPDFPage(pageInfo)
+                    ctx.setFillColor(bgCGColor)
+                    ctx.fill(pageBox)
                     ctx.saveGState()
-                    // CoreGraphics-Koordinaten: Ursprung unten links → obere Seiten nach oben verschieben
-                    let yOffset = -(totalHeight - CGFloat(pageIndex + 1) * sliceHeight)
+                    let yOffset = -(contentHeight - CGFloat(pageIndex + 1) * sliceHeight)
                     ctx.translateBy(x: 0, y: max(0, yOffset))
                     drawInContext(ctx)
                     ctx.restoreGState()
@@ -90,7 +108,7 @@ enum ChatPDFRenderer {
         conversation: ChatConversation,
         project: ChatProject?,
         theme: AppTheme,
-        width: CGFloat = 520
+        width: CGFloat = 460
     ) -> URL? {
         guard let result = renderPDF(conversation: conversation, project: project, theme: theme, width: width) else {
             return nil
@@ -120,11 +138,12 @@ private struct ChatPDFExportDocumentView: View {
         VStack(alignment: .leading, spacing: 20) {
             // Dezenter Dokumentkopf
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(LatexMathFormatter.formatChatTitle(conversation.title))
                         .font(.title3.weight(.bold))
                         .foregroundStyle(theme.text)
-                    Spacer()
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
                     HStack(spacing: 4) {
                         Image(systemName: "lock.fill")
                             .font(.caption2)
@@ -152,7 +171,7 @@ private struct ChatPDFExportDocumentView: View {
             Divider()
                 .overlay(theme.border)
 
-            // Alle Nachrichten in voller Länge
+            // Alle Nachrichten in voller, ungekürzter Länge
             ForEach(conversation.messages) { message in
                 if message.role == .user {
                     VStack(alignment: .trailing, spacing: 8) {
@@ -184,12 +203,14 @@ private struct ChatPDFExportDocumentView: View {
                                     .font(.body)
                                     .lineSpacing(3)
                                     .foregroundStyle(theme.userBubbleText)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .padding(.horizontal, 15)
                                     .padding(.vertical, 10)
                                     .background(theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(message.attachments.filter(\.isImage)) { att in
@@ -203,7 +224,7 @@ private struct ChatPDFExportDocumentView: View {
                         }
 
                         ForEach(message.charts) { spec in
-                            ChartCardView(spec: spec, hapticsEnabled: false, onSavedToast: nil)
+                            ChartCardView(spec: spec, hapticsEnabled: false, isExportMode: true, onSavedToast: nil)
                         }
 
                         if !message.text.isEmpty {
@@ -211,6 +232,7 @@ private struct ChatPDFExportDocumentView: View {
                                 Text(message.text)
                                     .font(.subheadline)
                                     .foregroundStyle(theme.danger)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .padding(12)
                                     .background(theme.dangerSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             } else {
@@ -219,6 +241,7 @@ private struct ChatPDFExportDocumentView: View {
                                     hapticsEnabled: false,
                                     isExportMode: true
                                 )
+                                .fixedSize(horizontal: false, vertical: true)
                             }
                         }
 
@@ -262,14 +285,16 @@ private struct ChatPDFExportDocumentView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 24)
-        .frame(width: width, alignment: .leading)
+        .frame(width: width, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(theme.groundTop)
     }
 }
 
 #if os(iOS)
 /// Verbindet den aktiven Chat nativ mit Apples `UIScreenshotServiceDelegate`,
-/// sodass beim normalen iOS-Screenshot automatisch der Reiter „Ganze Seite“ erscheint.
+/// sodass beim normalen iOS-Screenshot automatisch der Reiter „Ganze Seite“ erscheint
+/// und den kompletten Chatverlauf sauber ohne schwarze Seitenbalken liefert.
 struct RollingScreenshotBridge: UIViewRepresentable {
     let conversation: ChatConversation
     let project: ChatProject?
@@ -323,11 +348,17 @@ struct RollingScreenshotBridge: UIViewRepresentable {
         }
 
         func attach(to window: UIWindow?) {
-            guard let scene = window?.windowScene else { return }
-            if attachedScene !== scene {
+            let resolvedScene = window?.windowScene
+                ?? UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first(where: { $0.activationState == .foregroundActive })
+                ?? UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first
+
+            guard let scene = resolvedScene else { return }
+            if attachedScene !== scene || scene.screenshotService?.delegate == nil {
                 attachedScene = scene
-                scene.screenshotService?.delegate = self
-            } else if scene.screenshotService?.delegate == nil {
                 scene.screenshotService?.delegate = self
             }
         }
@@ -351,25 +382,23 @@ struct RollingScreenshotBridge: UIViewRepresentable {
                 let sceneBounds = self.attachedScene?.effectiveGeometry.coordinateSpace.bounds
                     ?? self.attachedScene?.windows.first?.bounds
                     ?? CGRect(x: 0, y: 0, width: 420, height: 844)
-                let width = min(max(sceneBounds.width, 360), 760)
-                let minHeight = max(sceneBounds.height, 700)
+                // Auf kompaktem iPhone volle Displaybreite; auf aufgeklapptem Duo/iPad saubere Dokumentbreite (540 pt)
+                let width = min(max(sceneBounds.width, 390), 540)
 
                 guard let rendered = ChatPDFRenderer.renderPDF(
                     conversation: self.conversation,
                     project: self.project,
                     theme: self.theme,
                     width: width,
-                    minPageHeight: minHeight
+                    minPageHeight: 400
                 ) else {
                     completionHandler(nil, 0, .zero)
                     return
                 }
 
-                completionHandler(
-                    rendered.data,
-                    0,
-                    CGRect(origin: .zero, size: rendered.firstPageSize)
-                )
+                // Wichtig laut UIScreenshotService.h: .zero übergeben, damit iOS die gesamte
+                // PDF-Seite sauber in voller Breite scrollbar darstellt (kein Herauszoomen mit schwarzen Balken!).
+                completionHandler(rendered.data, 0, .zero)
             }
         }
     }

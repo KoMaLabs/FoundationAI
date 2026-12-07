@@ -753,11 +753,7 @@ final class FoundationAIService: @unchecked Sendable {
         switch level {
         case .off:
             return ContextOptions()
-        case .light:
-            return ContextOptions(reasoningLevel: .light)
-        case .moderate:
-            return ContextOptions(reasoningLevel: .moderate)
-        case .deep:
+        case .on:
             return ContextOptions(reasoningLevel: .deep)
         }
     }

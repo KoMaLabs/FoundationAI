@@ -539,18 +539,21 @@ let crossTempHits = CrossChatReferenceResolver.searchOtherChats(
 )
 check(crossTempHits.isEmpty, "Temporäre Chats werden von der Cross-Chat-Suche ignoriert")
 
-// 22. Nachdenkmodus (Reasoning Mode) & Abwärtskompatibilität (v2.18)
+// 22. Nachdenkmodus (An/Aus – maximal) & Abwärtskompatibilität (v2.21)
 let legacyPrefsJSON = Data("{\"defaultPresetID\":\"general\",\"creativity\":\"balanced\",\"customInstructions\":\"\",\"hapticsEnabled\":true}".utf8)
 let decodedPrefs = try? JSONDecoder().decode(ChatPreferences.self, from: legacyPrefsJSON)
 check(decodedPrefs?.reasoningLevel == .off, "Alte preferences.json lädt sauber mit reasoningLevel == .off")
+let legacyDeepJSON = Data("{\"defaultPresetID\":\"general\",\"creativity\":\"balanced\",\"reasoningLevel\":\"deep\",\"customInstructions\":\"\",\"hapticsEnabled\":true}".utf8)
+let decodedDeepPrefs = try? JSONDecoder().decode(ChatPreferences.self, from: legacyDeepJSON)
+check(decodedDeepPrefs?.reasoningLevel == .on, "Frühere Stufe 'deep' wird abwärtskompatibel als .on (maximal) geladen")
 let deepInstructions = InstructionComposer.compose(
     project: nil,
     presetID: "general",
     globalCustomInstructions: "",
     referencedChatsContext: nil,
-    reasoningLevel: .deep
+    reasoningLevel: .on
 )
-check(deepInstructions.contains("Nachdenkmodus (Tief"), "Nachdenkmodus ergänzt klare Anweisung im System-Prompt")
+check(deepInstructions.contains("Nachdenkmodus (Maximal"), "Nachdenkmodus ergänzt klare Maximal-Anweisung im System-Prompt")
 
 // 23. Sanftes, nutzerrespektierendes Auto-Scrollen während KI-Streaming (v2.20)
 let distBottomInset = ChatAutoScrollTracker.computeDistanceFromBottom(
@@ -593,6 +596,50 @@ check(!scrollTracker.shouldAutoScrollOnStreamingUpdate(isUserScrolling: false), 
 scrollTracker.didFinishUserScroll(distanceFromBottom: 10)
 check(scrollTracker.isPinnedToBottom, "Zurück am unteren Rand folgt der Chat wieder automatisch")
 check(!scrollTracker.shouldShowScrollToBottomButton, "Nach-unten-Knopf verschwindet am unteren Rand")
+
+// 24. Python-Code-Selbstheilung & Modulkatalog (v2.21)
+let brokenKonradScreenshotCode = """
+import matplotlib.pyplot as plt
+numpy as np
+
+daten = ["06.12.2025", "05.12.2026", "06.12.2026"]
+werte = [83, 1059, 1065]
+plt.plot(daten, werte, marker="o")
+plt.show
+"""
+let fixedKonradCode = PythonCodeSanitizer.sanitize(brokenKonradScreenshotCode)
+check(fixedKonradCode.contains("import numpy as np"), "Fehlendes 'import' vor 'numpy as np' wird automatisch repariert")
+check(fixedKonradCode.contains("plt.show()"), "Fehlende Klammern an plt.show werden automatisch ergänzt")
+
+let brokenSplitAndQuotes = """
+daten = [„a=1“, „b=2“]
+x = 10 − 3
+werte = [d.split="=")[1] for d in daten]
+print(np.mean([1, 2, 3]))
+"""
+let fixedSplit = PythonCodeSanitizer.sanitize(brokenSplitAndQuotes)
+check(fixedSplit.contains("\"a=1\""), "Typografische Anführungszeichen außerhalb von Strings werden repariert")
+check(fixedSplit.contains("x = 10 - 3"), "Unicode-Minus außerhalb von Strings wird zu ASCII-Minus")
+check(fixedSplit.contains(".split(\"=\")"), "Tippfehler .split=\"=\") wird zu .split(\"=\") repariert")
+check(fixedSplit.hasPrefix("import numpy as np\n"), "Fehlendes 'import numpy as np' wird bei np.-Nutzung automatisch ergänzt")
+
+let validWithClause = """
+with open("test.txt") as f:
+    text = f.read()
+print("„Hallo“")
+"""
+let untouchedValid = PythonCodeSanitizer.sanitize(validWithClause)
+check(untouchedValid.contains("with open(\"test.txt\") as f:"), "'with ... as f:' wird NICHT als fehlender Import fehlgedeutet")
+check(untouchedValid.contains("print(\"„Hallo“\")"), "Deutsche Anführungszeichen innerhalb echter Strings bleiben unberührt")
+
+check(PythonPackageCatalog.all.count >= 17, "Python-Modulkatalog enthält große Auswahl (mind. 17 verifizierte Module)")
+check(PythonPackageCatalog.coreBundleIDs.count == 7, "Basis-Paket umfasst 7 Kernmodule (NumPy, Matplotlib, Pillow, pandas, SciPy, SymPy, SQLite 3)")
+let detectedPkgs = PythonPackageCatalog.detectInstalledIDs(fromCachedFileNames: [
+    "numpy-2.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl",
+    "scikit_learn-1.6.1-cp312-cp312-pyodide_2024_0_wasm32.whl",
+    "PyYAML-6.0.2-cp312-cp312-pyodide_2024_0_wasm32.whl"
+])
+check(detectedPkgs == Set(["numpy", "scikit-learn", "pyyaml"]), "Cache-Erkennung identifiziert geladene .whl-Dateien exakt (inkl. Groß-/Kleinschreibung)")
 
 if failed == 0 {
     print("ALLES OK (\(passed)/\(passed) Tests bestanden)")

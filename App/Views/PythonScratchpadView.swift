@@ -92,6 +92,13 @@ struct PythonScratchpadView: View {
                                 Text(PythonRunnerService.shared.statusText)
                                     .font(.subheadline)
                                     .foregroundStyle(theme.secondaryText)
+                                Spacer()
+                                Button("Abbrechen") {
+                                    PythonRunnerService.shared.cancelCurrentRun()
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.secondaryText)
+                                .buttonStyle(.plain)
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)

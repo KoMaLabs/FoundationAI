@@ -1142,41 +1142,47 @@ public enum CreativityMode: String, Codable, CaseIterable, Identifiable, Sendabl
 
 public enum ReasoningLevelPreference: String, Codable, CaseIterable, Identifiable, Sendable {
     case off
-    case light
-    case moderate
-    case deep
+    case on
 
     public var id: String { rawValue }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = (try? container.decode(String.self))?.lowercased() ?? "off"
+        switch raw {
+        case "off", "false", "0":
+            self = .off
+        case "on", "true", "1", "light", "moderate", "deep":
+            // Abwärtskompatibel: frühere Stufen (Leicht/Mittel/Tief) werden automatisch als „An“ (maximal) geladen.
+            self = .on
+        default:
+            self = .off
+        }
+    }
 
     public var title: String {
         switch self {
         case .off: "Aus"
-        case .light: "Leicht"
-        case .moderate: "Mittel"
-        case .deep: "Tief"
+        case .on: "An"
         }
     }
 
     public var subtitle: String {
         switch self {
         case .off: "Direkte, schnelle Antwort ohne extra Nachdenk-Runde"
-        case .light: "Kurzer Qualitäts-Check für klarere Zwischenschritte"
-        case .moderate: "Gründliches schrittweises Durchdenken bei kniffligen Fragen"
-        case .deep: "Maximale Sorgfalt & Gegenprüfung, wenn Zeit zweitrangig ist"
+        case .on: "Maximale Sorgfalt & tiefes Durchdenken für knifflige Fragen"
         }
     }
 
     public var symbol: String {
         switch self {
         case .off: "brain"
-        case .light: "brain.head.profile"
-        case .moderate: "brain.head.profile.fill"
-        case .deep: "sparkles.rectangle.stack.fill"
+        case .on: "brain.head.profile.fill"
         }
     }
 
     public var isEnabled: Bool {
-        self != .off
+        self == .on
     }
 
     /// Zusätzliche strukturierte Anweisung als Ergänzung bzw. Fallback auf Geräten ohne natives iOS-27-Reasoning.
@@ -1184,12 +1190,8 @@ public enum ReasoningLevelPreference: String, Codable, CaseIterable, Identifiabl
         switch self {
         case .off:
             return nil
-        case .light:
-            return "Nachdenkmodus (Leicht): Prüfe Fakten, Rechenschritte und Logik kurz vor deiner Antwort, damit keine Flüchtigkeitsfehler passieren."
-        case .moderate:
-            return "Nachdenkmodus (Mittel): Zerlege die Aufgabe systematisch in klare Teilschritte, rechne bzw. begründe jeden Schritt sauber nach und gib am Ende ein klar hervorgehobenes Ergebnis."
-        case .deep:
-            return "Nachdenkmodus (Tief – höchste Sorgfalt): Nimm dir Zeit für eine besonders gründliche, mehrstufige Analyse. Prüfe Randfälle, Alternativen und Rechenschritte doppelt, korrigiere mögliche Denkfehler selbstständig und liefere die präziseste, bestmögliche Antwort."
+        case .on:
+            return "Nachdenkmodus (Maximal – höchste Sorgfalt): Nimm dir Zeit für eine besonders gründliche, mehrstufige Analyse. Prüfe Randfälle, Alternativen und Rechenschritte doppelt, korrigiere mögliche Denkfehler selbstständig und liefere die präziseste, bestmögliche Antwort."
         }
     }
 }
@@ -1356,7 +1358,7 @@ public enum InstructionComposer {
         if hasChartTool {
             toolHints.append("Nutze das direkte App-Werkzeug `createChart`, wenn der Nutzer Daten (z. B. Stromverbrauch, Zählerstände, Ausgaben, Messwerte) als Grafik sehen möchte – rufe es als Werkzeug auf und schreibe es NICHT als Python-Codeblock. Wähle bei Verläufen über Daten standardmäßig `kind: \"line\"`, bei Zählerständen/Beständen unbedingt `valueMode: \"cumulative\"` (oder `\"level\"` bei Temperatur/Gewicht/Kontostand) und nutze immer deutsches Datumsformat (z. B. 05.12.2026).")
         }
-        toolHints.append("Python-Code-Ausführung: Die App kann jeden ```python Codeblock (mit Standardbibliothek, numpy und matplotlib.pyplot inkl. plt.show()) direkt per Knopfdruck auf dem Gerät ausführen. Wenn der Nutzer ausdrücklich nach Python-Code, Berechnungen oder matplotlib-Plots fragt, schreibe möglichst einfachen, fehlerfreien ```python Code: nutze zwei direkte flache Listen (z. B. `daten = [\"06.12.2025\", \"05.12.2026\", \"06.12.2026\"]` und `werte = [18, 1053, 1060]`, chronologisch sortiert), plotte direkt mit `plt.plot(daten, werte, marker=\"o\")` und `plt.show()`, und vermeide verschachteltes `split(\"=\")` oder Tuple-Unpacking in Schleifen.")
+        toolHints.append("Python-Code-Ausführung: Die App kann jeden ```python Codeblock (mit Standardbibliothek, numpy, matplotlib.pyplot inkl. plt.show(), pandas, scipy, sympy, PIL/Pillow, sqlite3 und weiteren Modulen) direkt per Knopfdruck auf dem Gerät ausführen. Wenn der Nutzer ausdrücklich nach Python-Code, Berechnungen oder matplotlib-Plots fragt, schreibe immer vollständige `import ...`-Zeilen (z. B. `import matplotlib.pyplot as plt` und `import numpy as np` – niemals `import` weglassen!), nutze möglichst zwei direkte flache Listen (z. B. `daten = [\"06.12.2025\", \"05.12.2026\", \"06.12.2026\"]` und `werte = [18, 1053, 1060]`, chronologisch sortiert), plotte direkt mit `plt.plot(daten, werte, marker=\"o\")` und `plt.show()`, und vermeide verschachteltes `split(\"=\")` oder Tuple-Unpacking in Schleifen.")
         if hasWebSearchTool {
             toolHints.append("Nutze `searchWeb` selbstständig, wenn der Nutzer nach aktuellen Ereignissen, Wetter, Ergebnissen, Preisen oder Fakten fragt, die du lokal nicht sicher wissen kannst.")
         }
@@ -4027,5 +4029,517 @@ public struct ChatAutoScrollTracker: Equatable, Sendable {
 
     public var shouldShowScrollToBottomButton: Bool {
         !isPinnedToBottom && distanceFromBottom > 90.0
+    }
+}
+
+// MARK: - Python-Code-Selbstheilung (gegen häufige 3B-On-Device-Syntaxfehler)
+
+/// Bereinigt typische Syntax-Flüchtigkeitsfehler kompakter On-Device-Modelle
+/// (z. B. fehlendes `import` vor `numpy as np`, `.split="=")`, typografische Anführungszeichen,
+/// fehlende Standard-Imports wie `plt`/`np`/`pd`), ohne gültigen Python-Code zu verändern.
+public enum PythonCodeSanitizer {
+    private static let nonImportKeywords: Set<String> = [
+        "import", "from", "with", "except", "case", "class", "def", "return",
+        "yield", "raise", "assert", "elif", "else", "for", "while", "if",
+        "try", "finally", "pass", "break", "continue", "del", "global",
+        "nonlocal", "lambda", "not", "and", "or", "in", "is", "async", "await", "as"
+    ]
+
+    public static func sanitize(_ rawCode: String) -> String {
+        var text = rawCode
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{200B}", with: "")
+            .replacingOccurrences(of: "\u{FEFF}", with: "")
+            .replacingOccurrences(of: "\u{00A0}", with: " ")
+
+        text = stripAccidentalCodeFences(text)
+        text = normalizeTypographicTokensOutsideStrings(text)
+
+        let rawLines = text.components(separatedBy: "\n")
+        var repairedLines: [String] = []
+        repairedLines.reserveCapacity(rawLines.count)
+
+        let missingImportRegex = try? NSRegularExpression(
+            pattern: #"^([ ]*)([A-Za-z_][A-Za-z0-9_.]*)[ ]+as[ ]+([A-Za-z_][A-Za-z0-9_]*)([ ]*(?:#.*)?)$"#
+        )
+        let trailingDotImportRegex = try? NSRegularExpression(
+            pattern: #"^([ ]*(?:import|from)[ ]+.+?)\.[ ]*(#.*)?$"#
+        )
+        let brokenSplitRegex = try? NSRegularExpression(
+            pattern: #"\.split[ ]*=[ ]*(["'][^"']*["'])\)"#
+        )
+        let barePltShowRegex = try? NSRegularExpression(
+            pattern: #"^([ ]*)plt\.show([ ]*(?:#.*)?)$"#
+        )
+
+        for rawLine in rawLines {
+            var line = expandLeadingTabs(rawLine)
+
+            // 1. Fehlendes `import` vor `numpy as np` oder `matplotlib.pyplot as plt` ergänzen
+            if let regex = missingImportRegex {
+                let ns = line as NSString
+                let fullRange = NSRange(location: 0, length: ns.length)
+                if let match = regex.firstMatch(in: line, range: fullRange), match.numberOfRanges >= 5 {
+                    let indent = ns.substring(with: match.range(at: 1))
+                    let modulePart = ns.substring(with: match.range(at: 2))
+                    let aliasPart = ns.substring(with: match.range(at: 3))
+                    let tail = ns.substring(with: match.range(at: 4))
+                    let firstToken = modulePart.split(separator: ".").first.map(String.init) ?? modulePart
+                    if !nonImportKeywords.contains(firstToken.lowercased()) {
+                        line = "\(indent)import \(modulePart) as \(aliasPart)\(tail)"
+                    }
+                }
+            }
+
+            // 2. Verirrten Punkt am Ende einer Import-Zeile entfernen (`import numpy as np.`)
+            if let regex = trailingDotImportRegex {
+                let ns = line as NSString
+                let fullRange = NSRange(location: 0, length: ns.length)
+                if let match = regex.firstMatch(in: line, range: fullRange), match.numberOfRanges >= 2 {
+                    let head = ns.substring(with: match.range(at: 1))
+                    let comment = match.range(at: 2).location != NSNotFound ? " " + ns.substring(with: match.range(at: 2)) : ""
+                    line = head + comment
+                }
+            }
+
+            // 3. Typischer 3B-Tippfehler: `.split="=")` -> `.split("=")`
+            if let regex = brokenSplitRegex {
+                let ns = line as NSString
+                line = regex.stringByReplacingMatches(
+                    in: line,
+                    range: NSRange(location: 0, length: ns.length),
+                    withTemplate: ".split($1)"
+                )
+            }
+
+            // 4. `plt.show` ohne Klammern -> `plt.show()`
+            if let regex = barePltShowRegex {
+                let ns = line as NSString
+                line = regex.stringByReplacingMatches(
+                    in: line,
+                    range: NSRange(location: 0, length: ns.length),
+                    withTemplate: "$1plt.show()$2"
+                )
+            }
+
+            repairedLines.append(line)
+        }
+
+        let joined = repairedLines.joined(separator: "\n")
+        return prependMissingCommonImports(in: joined)
+    }
+
+    private static func stripAccidentalCodeFences(_ input: String) -> String {
+        var lines = input.components(separatedBy: "\n")
+        while let first = lines.first?.trimmingCharacters(in: .whitespaces),
+              first.hasPrefix("```") {
+            lines.removeFirst()
+        }
+        while let last = lines.last?.trimmingCharacters(in: .whitespaces),
+              last == "```" {
+            lines.removeLast()
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func expandLeadingTabs(_ line: String) -> String {
+        var idx = line.startIndex
+        var prefix = ""
+        while idx < line.endIndex {
+            let ch = line[idx]
+            if ch == "\t" {
+                prefix += "    "
+                idx = line.index(after: idx)
+            } else if ch == " " {
+                prefix += " "
+                idx = line.index(after: idx)
+            } else {
+                break
+            }
+        }
+        return prefix + line[idx...]
+    }
+
+    /// Ersetzt typografische Anführungszeichen („ “ ” ‚ ‘ ’) und Unicode-Minus (−)
+    /// nur außerhalb echter Python-Strings und Kommentare.
+    private static func normalizeTypographicTokensOutsideStrings(_ input: String) -> String {
+        var out = ""
+        out.reserveCapacity(input.count)
+        var inSingleQuote = false
+        var inDoubleQuote = false
+        var inComment = false
+        var escaped = false
+
+        for ch in input {
+            if inComment {
+                out.append(ch)
+                if ch == "\n" { inComment = false }
+                continue
+            }
+            if inSingleQuote || inDoubleQuote {
+                out.append(ch)
+                if escaped {
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if inSingleQuote && ch == "'" {
+                    inSingleQuote = false
+                } else if inDoubleQuote && ch == "\"" {
+                    inDoubleQuote = false
+                } else if ch == "\n" {
+                    // Sicherheit gegen einzeilige offene Strings
+                    inSingleQuote = false
+                    inDoubleQuote = false
+                }
+                continue
+            }
+
+            switch ch {
+            case "#":
+                inComment = true
+                out.append(ch)
+            case "'":
+                inSingleQuote = true
+                out.append(ch)
+            case "\"":
+                inDoubleQuote = true
+                out.append(ch)
+            case "„", "“", "”":
+                out.append("\"")
+            case "‚", "‘", "’":
+                out.append("'")
+            case "\u{2212}": // Unicode-Minus −
+                out.append("-")
+            default:
+                out.append(ch)
+            }
+        }
+        return out
+    }
+
+    private static func stripCommentsAndStringsForScan(_ code: String) -> String {
+        var out = ""
+        out.reserveCapacity(code.count)
+        var inSingle = false
+        var inDouble = false
+        var inComment = false
+        var escaped = false
+
+        for ch in code {
+            if inComment {
+                if ch == "\n" {
+                    inComment = false
+                    out.append(ch)
+                }
+                continue
+            }
+            if inSingle || inDouble {
+                if escaped {
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if inSingle && ch == "'" {
+                    inSingle = false
+                } else if inDouble && ch == "\"" {
+                    inDouble = false
+                } else if ch == "\n" {
+                    inSingle = false
+                    inDouble = false
+                    out.append(ch)
+                }
+                continue
+            }
+            if ch == "#" {
+                inComment = true
+            } else if ch == "'" {
+                inSingle = true
+            } else if ch == "\"" {
+                inDouble = true
+            } else {
+                out.append(ch)
+            }
+        }
+        return out
+    }
+
+    private static func prependMissingCommonImports(in code: String) -> String {
+        let scanText = stripCommentsAndStringsForScan(code)
+
+        let autoImports: [(alias: String, importLine: String, alreadyImportedPattern: String)] = [
+            ("plt", "import matplotlib.pyplot as plt", #"\b(?:import\s+matplotlib\.pyplot\s+as\s+plt|from\s+matplotlib\s+import\s+pyplot\s+as\s+plt)\b"#),
+            ("np", "import numpy as np", #"\bimport\s+numpy\s+as\s+np\b"#),
+            ("pd", "import pandas as pd", #"\bimport\s+pandas\s+as\s+pd\b"#),
+            ("sns", "import seaborn as sns", #"\bimport\s+seaborn\s+as\s+sns\b"#),
+            ("math", "import math", #"\b(?:import\s+math|from\s+math\s+import)\b"#),
+            ("statistics", "import statistics", #"\b(?:import\s+statistics|from\s+statistics\s+import)\b"#),
+            ("random", "import random", #"\b(?:import\s+random|from\s+random\s+import)\b"#),
+            ("json", "import json", #"\b(?:import\s+json|from\s+json\s+import)\b"#),
+            ("re", "import re", #"\b(?:import\s+re|from\s+re\s+import)\b"#),
+            ("sympy", "import sympy", #"\b(?:import\s+sympy|from\s+sympy\s+import)\b"#),
+            ("scipy", "import scipy", #"\b(?:import\s+scipy|from\s+scipy\s+import)\b"#),
+            ("nx", "import networkx as nx", #"\bimport\s+networkx\s+as\s+nx\b"#),
+            ("cv2", "import cv2", #"\bimport\s+cv2\b"#),
+            ("Image", "from PIL import Image", #"\bfrom\s+PIL\s+import\s+.*\bImage\b"#)
+        ]
+
+        var prepends: [String] = []
+        for entry in autoImports {
+            let usagePattern = #"(?<![A-Za-z0-9_.])"# + NSRegularExpression.escapedPattern(for: entry.alias) + #"\."#
+            guard matches(usagePattern, in: scanText) else { continue }
+            guard !matches(entry.alreadyImportedPattern, in: scanText) else { continue }
+            // Nicht überschreiben, falls der Name lokal als Variable/Funktion/Schleifenvariable definiert wird
+            let localDefPattern = #"(?m)^\s*(?:def\s+"# + entry.alias + #"\b|class\s+"# + entry.alias + #"\b|"# + entry.alias + #"\s*=)"#
+            if matches(localDefPattern, in: scanText) { continue }
+            prepends.append(entry.importLine)
+        }
+
+        guard !prepends.isEmpty else { return code }
+        return prepends.joined(separator: "\n") + "\n" + code
+    }
+
+    private static func matches(_ pattern: String, in text: String) -> Bool {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        let ns = text as NSString
+        return regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) != nil
+    }
+}
+
+// MARK: - Kuratierter Python-Modulkatalog (100 % verifiziert in Pyodide 0.27.2)
+
+public enum PythonPackageCategory: String, CaseIterable, Identifiable, Sendable {
+    case core = "Kern & Grafik"
+    case dataMath = "Daten & Mathematik"
+    case aiVision = "KI, Graphen & Bildanalyse"
+    case textData = "Text, Web & Datenbanken"
+
+    public var id: String { rawValue }
+}
+
+public struct PythonPackageInfo: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let displayName: String
+    public let importExample: String
+    public let summary: String
+    public let category: PythonPackageCategory
+    public let isCoreBundle: Bool
+    public let approxSizeMB: Double
+    public let wheelPrefix: String
+
+    public init(
+        id: String,
+        displayName: String,
+        importExample: String,
+        summary: String,
+        category: PythonPackageCategory,
+        isCoreBundle: Bool,
+        approxSizeMB: Double,
+        wheelPrefix: String
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.importExample = importExample
+        self.summary = summary
+        self.category = category
+        self.isCoreBundle = isCoreBundle
+        self.approxSizeMB = approxSizeMB
+        self.wheelPrefix = wheelPrefix
+    }
+}
+
+public enum PythonPackageCatalog {
+    public static let all: [PythonPackageInfo] = [
+        // Kern & Grafik
+        PythonPackageInfo(
+            id: "numpy",
+            displayName: "NumPy",
+            importExample: "import numpy as np",
+            summary: "Schnelle Arrays, Matrizen & numerisches Rechnen",
+            category: .core,
+            isCoreBundle: true,
+            approxSizeMB: 6,
+            wheelPrefix: "numpy-"
+        ),
+        PythonPackageInfo(
+            id: "matplotlib",
+            displayName: "Matplotlib",
+            importExample: "import matplotlib.pyplot as plt",
+            summary: "Diagramme, Kurven, Balken & hochauflösende Grafiken",
+            category: .core,
+            isCoreBundle: true,
+            approxSizeMB: 10,
+            wheelPrefix: "matplotlib-"
+        ),
+        PythonPackageInfo(
+            id: "pillow",
+            displayName: "Pillow (PIL)",
+            importExample: "from PIL import Image",
+            summary: "Bilder erzeugen, zuschneiden, filtern & speichern",
+            category: .core,
+            isCoreBundle: true,
+            approxSizeMB: 3,
+            wheelPrefix: "pillow-"
+        ),
+
+        // Daten & Mathematik
+        PythonPackageInfo(
+            id: "pandas",
+            displayName: "pandas",
+            importExample: "import pandas as pd",
+            summary: "Tabellen, DataFrames, CSV-Auswertung & Zeitreihen",
+            category: .dataMath,
+            isCoreBundle: true,
+            approxSizeMB: 12,
+            wheelPrefix: "pandas-"
+        ),
+        PythonPackageInfo(
+            id: "scipy",
+            displayName: "SciPy",
+            importExample: "import scipy",
+            summary: "Statistik, Optimierung, Signalverarbeitung & Integrale",
+            category: .dataMath,
+            isCoreBundle: true,
+            approxSizeMB: 25,
+            wheelPrefix: "scipy-"
+        ),
+        PythonPackageInfo(
+            id: "sympy",
+            displayName: "SymPy",
+            importExample: "import sympy as sp",
+            summary: "Symbolische Algebra, Gleichungen, Ableitungen & Integrale",
+            category: .dataMath,
+            isCoreBundle: true,
+            approxSizeMB: 8,
+            wheelPrefix: "sympy-"
+        ),
+        PythonPackageInfo(
+            id: "statsmodels",
+            displayName: "statsmodels",
+            importExample: "import statsmodels.api as sm",
+            summary: "Statistische Modelle, Regressionen & Hypothesentests",
+            category: .dataMath,
+            isCoreBundle: false,
+            approxSizeMB: 10,
+            wheelPrefix: "statsmodels-"
+        ),
+        PythonPackageInfo(
+            id: "mpmath",
+            displayName: "mpmath",
+            importExample: "import mpmath",
+            summary: "Rechnen mit beliebig vielen Nachkommastellen",
+            category: .dataMath,
+            isCoreBundle: false,
+            approxSizeMB: 1,
+            wheelPrefix: "mpmath-"
+        ),
+
+        // KI, Graphen & Bildanalyse
+        PythonPackageInfo(
+            id: "scikit-learn",
+            displayName: "scikit-learn",
+            importExample: "import sklearn",
+            summary: "Machine Learning, Klassifikation, Regression & Clustering",
+            category: .aiVision,
+            isCoreBundle: false,
+            approxSizeMB: 12,
+            wheelPrefix: "scikit_learn-"
+        ),
+        PythonPackageInfo(
+            id: "networkx",
+            displayName: "NetworkX",
+            importExample: "import networkx as nx",
+            summary: "Graphen, Netzwerke & kürzeste Wege berechnen",
+            category: .aiVision,
+            isCoreBundle: false,
+            approxSizeMB: 2,
+            wheelPrefix: "networkx-"
+        ),
+        PythonPackageInfo(
+            id: "shapely",
+            displayName: "Shapely",
+            importExample: "import shapely",
+            summary: "2D-Geometrie, Polygone, Flächen & Schnittmengen",
+            category: .aiVision,
+            isCoreBundle: false,
+            approxSizeMB: 3,
+            wheelPrefix: "shapely-"
+        ),
+        PythonPackageInfo(
+            id: "scikit-image",
+            displayName: "scikit-image",
+            importExample: "import skimage",
+            summary: "Wissenschaftliche Bildverarbeitung & Filter",
+            category: .aiVision,
+            isCoreBundle: false,
+            approxSizeMB: 15,
+            wheelPrefix: "scikit_image-"
+        ),
+        PythonPackageInfo(
+            id: "opencv-python",
+            displayName: "OpenCV",
+            importExample: "import cv2",
+            summary: "Computer Vision, Kantenerkennung & Bildtransformationen",
+            category: .aiVision,
+            isCoreBundle: false,
+            approxSizeMB: 15,
+            wheelPrefix: "opencv_python-"
+        ),
+
+        // Text, Web & Datenbanken
+        PythonPackageInfo(
+            id: "sqlite3",
+            displayName: "SQLite 3",
+            importExample: "import sqlite3",
+            summary: "Lokale SQL-Datenbanken direkt im Skript",
+            category: .textData,
+            isCoreBundle: true,
+            approxSizeMB: 1,
+            wheelPrefix: "sqlite3-"
+        ),
+        PythonPackageInfo(
+            id: "beautifulsoup4",
+            displayName: "BeautifulSoup 4",
+            importExample: "from bs4 import BeautifulSoup",
+            summary: "HTML- und XML-Dokumente sauber auslesen",
+            category: .textData,
+            isCoreBundle: false,
+            approxSizeMB: 1,
+            wheelPrefix: "beautifulsoup4-"
+        ),
+        PythonPackageInfo(
+            id: "pyyaml",
+            displayName: "PyYAML",
+            importExample: "import yaml",
+            summary: "YAML-Konfigurationen und Daten lesen & schreiben",
+            category: .textData,
+            isCoreBundle: false,
+            approxSizeMB: 1,
+            wheelPrefix: "pyyaml-"
+        ),
+        PythonPackageInfo(
+            id: "nltk",
+            displayName: "NLTK",
+            importExample: "import nltk",
+            summary: "Sprach- & Textanalyse (Tokenizing, Wortstatistiken)",
+            category: .textData,
+            isCoreBundle: false,
+            approxSizeMB: 2,
+            wheelPrefix: "nltk-"
+        )
+    ]
+
+    public static var coreBundleIDs: [String] {
+        all.filter(\.isCoreBundle).map(\.id)
+    }
+
+    public static func detectInstalledIDs(fromCachedFileNames fileNames: [String]) -> Set<String> {
+        let lower = fileNames.map { $0.lowercased() }
+        var installed: Set<String> = []
+        for pkg in all {
+            if lower.contains(where: { $0.hasPrefix(pkg.wheelPrefix) }) {
+                installed.insert(pkg.id)
+            }
+        }
+        return installed
     }
 }

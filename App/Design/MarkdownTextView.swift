@@ -30,6 +30,7 @@ struct MarkdownTextView: View {
             inlineMarkdown(headingText)
                 .font(headingFont(for: level))
                 .foregroundStyle(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, level <= 2 ? 4 : 2)
 
         case .paragraph(let bodyText):
@@ -37,6 +38,7 @@ struct MarkdownTextView: View {
                 .font(.body)
                 .lineSpacing(3.5)
                 .foregroundStyle(theme.text)
+                .fixedSize(horizontal: false, vertical: true)
 
         case .bulletList(let items):
             VStack(alignment: .leading, spacing: 6) {
@@ -50,6 +52,7 @@ struct MarkdownTextView: View {
                             .font(.body)
                             .lineSpacing(3)
                             .foregroundStyle(theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -66,6 +69,7 @@ struct MarkdownTextView: View {
                             .font(.body)
                             .lineSpacing(3)
                             .foregroundStyle(theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -75,6 +79,7 @@ struct MarkdownTextView: View {
                 language: language,
                 code: code,
                 hapticsEnabled: hapticsEnabled,
+                isExportMode: isExportMode,
                 onFixPythonError: onFixPythonError,
                 onSavedToast: onSavedToast
             )
@@ -112,6 +117,7 @@ private struct CodeBlockCard: View {
     let language: String?
     let code: String
     let hapticsEnabled: Bool
+    var isExportMode: Bool = false
     var onFixPythonError: ((String, String) -> Void)?
     var onSavedToast: ((String) -> Void)?
 
@@ -207,7 +213,14 @@ private struct CodeBlockCard: View {
             .padding(.vertical, 8)
             .background(theme.secondarySurface.opacity(0.75))
 
-            if isEditing {
+            if isExportMode {
+                Text(activeCode)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            } else if isEditing {
                 TextEditor(text: $editableCode)
                     .font(.system(.footnote, design: .monospaced))
                     .foregroundStyle(theme.text)
@@ -305,6 +318,7 @@ struct PythonOutputPanel: View {
     var onFixWithAI: (() -> Void)?
 
     @State private var savedIndices: Set<Int> = []
+    @State private var previewImageItem: PreviewableImageItem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -335,14 +349,33 @@ struct PythonOutputPanel: View {
                 ForEach(Array(result.imageDataList.enumerated()), id: \.offset) { idx, data in
                     if let platformImage = PlatformImage(data: data) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Image(platformImage: platformImage)
-                                .resizable()
-                                .scaledToFit()
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(theme.border, lineWidth: 0.75)
+                            Button {
+                                AppHaptics.light(enabled: hapticsEnabled)
+                                previewImageItem = PreviewableImageItem(
+                                    image: platformImage,
+                                    title: result.imageDataList.count > 1 ? "Python-Grafik \(idx + 1)" : "Python-Grafik"
                                 )
+                            } label: {
+                                ZStack(alignment: .topTrailing) {
+                                    Image(platformImage: platformImage)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .strokeBorder(theme.border, lineWidth: 0.75)
+                                        )
+
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 28, height: 28)
+                                        .background(Color.black.opacity(0.52), in: Circle())
+                                        .padding(8)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Grafik im Vollbild öffnen")
 
                             Button {
                                 savePlotToPhotos(platformImage, index: idx)
@@ -392,6 +425,13 @@ struct PythonOutputPanel: View {
             }
         }
         .padding(12)
+        .platformFullscreenPreview(item: $previewImageItem) { item in
+            RawImageLightboxSheet(
+                item: item,
+                hapticsEnabled: hapticsEnabled,
+                onSavedToast: onSavedToast
+            )
+        }
     }
 
     private func savePlotToPhotos(_ image: PlatformImage, index: Int) {
@@ -418,7 +458,7 @@ struct PythonOutputPanel: View {
     }
 }
 
-// MARK: - Moderne, randlose Markdown-Tabelle (füllt volle Breite oder scrollt sauber bei vielen Spalten)
+// MARK: - Moderne, saubere Markdown-Tabelle (durchgehende Kopfzeile, keine gefleckten Zellen)
 
 private struct MarkdownTableCard: View {
     @Environment(\.theme) private var theme
@@ -426,15 +466,21 @@ private struct MarkdownTableCard: View {
     let rows: [[String]]
     var isExportMode: Bool = false
 
+    @State private var headerRowHeight: CGFloat = 34
+
+    private var headerBandColor: Color {
+        theme.isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.04)
+    }
+
     var body: some View {
         Group {
             if isExportMode {
-                tableGrid(expandToFullWidth: true)
+                tableGrid(expandToFullWidth: true, allowHorizontalOverflow: false)
             } else {
                 ViewThatFits(in: .horizontal) {
-                    tableGrid(expandToFullWidth: true)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        tableGrid(expandToFullWidth: false)
+                    tableGrid(expandToFullWidth: true, allowHorizontalOverflow: false)
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        tableGrid(expandToFullWidth: false, allowHorizontalOverflow: true)
                     }
                 }
             }
@@ -443,45 +489,52 @@ private struct MarkdownTableCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(theme.border.opacity(0.75), lineWidth: 0.75)
+                .strokeBorder(theme.border.opacity(0.7), lineWidth: 0.75)
         )
     }
 
-    private func tableGrid(expandToFullWidth: Bool) -> some View {
+    private func tableGrid(expandToFullWidth: Bool, allowHorizontalOverflow: Bool) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-            // Durchgehende, ruhige Kopfzeile ohne einzelne Zellen-Kästchen
+            // Kopfzeile: Hintergrund wird als EIN durchgehendes Band hinter das Grid gelegt (nie pro Zelle!)
             GridRow {
-                ForEach(Array(headers.enumerated()), id: \.offset) { _, header in
+                ForEach(Array(headers.enumerated()), id: \.offset) { colIndex, header in
                     inlineCellText(header)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(theme.secondaryText)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: allowHorizontalOverflow, vertical: false)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
                         .frame(maxWidth: expandToFullWidth ? .infinity : nil, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { geo in
+                            geo.size.height
+                        } action: { newHeight in
+                            if colIndex == 0 && newHeight > 16 {
+                                headerRowHeight = newHeight
+                            }
+                        }
                 }
             }
-            .background(theme.secondarySurface.opacity(theme.isDark ? 0.75 : 0.85))
 
             Rectangle()
                 .fill(theme.border.opacity(0.75))
                 .frame(height: 0.75)
                 .gridCellUnsizedAxes([.horizontal])
 
-            // Datenzeilen mit ruhigen horizontalen Haarlinien (keine vertikalen Gitterstriche)
+            // Klare, ruhige Datenzeilen ohne gefleckte Zellen-Hintergründe
             ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
                 GridRow {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                         inlineCellText(cell)
-                            .font(.subheadline.monospacedDigit())
+                            .font(.footnote.monospacedDigit())
                             .foregroundStyle(theme.text)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
+                            .lineLimit(allowHorizontalOverflow ? 1 : 2)
+                            .fixedSize(horizontal: allowHorizontalOverflow, vertical: !allowHorizontalOverflow)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 9)
                             .frame(maxWidth: expandToFullWidth ? .infinity : nil, alignment: .leading)
                     }
                 }
-                .background(rowIndex.isMultiple(of: 2) ? Color.clear : theme.secondarySurface.opacity(theme.isDark ? 0.22 : 0.30))
 
                 if rowIndex < rows.count - 1 {
                     Rectangle()
@@ -490,6 +543,11 @@ private struct MarkdownTableCard: View {
                         .gridCellUnsizedAxes([.horizontal])
                 }
             }
+        }
+        .background(alignment: .top) {
+            Rectangle()
+                .fill(headerBandColor)
+                .frame(height: headerRowHeight)
         }
     }
 

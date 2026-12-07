@@ -29,6 +29,8 @@ final class PythonRunnerService: NSObject {
     var statusText: String = "Bereit"
     var cachedBytes: Int64 = 0
     var isOfflineReady: Bool = false
+    var installedPackageIDs: Set<String> = []
+    var downloadingPackageIDs: Set<String> = []
 
     private static let pyodideVersion = "0.27.2"
     private let cacheDirectory: URL
@@ -68,9 +70,12 @@ final class PythonRunnerService: NSObject {
         let fm = FileManager.default
         var total: Int64 = 0
         var hasCoreWasm = false
+        var fileNames: [String] = []
         if let items = try? fm.contentsOfDirectory(at: cacheDirectory, includingPropertiesForKeys: [.fileSizeKey]) {
             for url in items {
-                if url.lastPathComponent == "pyodide.asm.wasm" {
+                let name = url.lastPathComponent
+                fileNames.append(name)
+                if name == "pyodide.asm.wasm" {
                     hasCoreWasm = true
                 }
                 if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
@@ -80,6 +85,15 @@ final class PythonRunnerService: NSObject {
         }
         cachedBytes = total
         isOfflineReady = hasCoreWasm
+        installedPackageIDs = PythonPackageCatalog.detectInstalledIDs(fromCachedFileNames: fileNames)
+    }
+
+    var installedCoreCount: Int {
+        PythonPackageCatalog.coreBundleIDs.filter { installedPackageIDs.contains($0) }.count
+    }
+
+    var isCoreBundleInstalled: Bool {
+        isOfflineReady && installedCoreCount == PythonPackageCatalog.coreBundleIDs.count
     }
 
     func clearCache() {
@@ -129,29 +143,100 @@ final class PythonRunnerService: NSObject {
         }
     }
 
-    /// Lädt Python + numpy + matplotlib einmalig vor und speichert sie dauerhaft für den Flugmodus.
+    /// Lädt das Standard-Paket (NumPy, Matplotlib, Pillow, pandas, SciPy, SymPy & SQLite3)
+    /// einmalig vor und speichert alle Dateien dauerhaft lokal für den Offline-Betrieb.
     func preloadForOffline() async throws {
-        let warmupCode = """
-        import math, statistics
-        import numpy as np
-        import matplotlib
-        matplotlib.use("AGG")
-        import matplotlib.pyplot as plt
-        print("Python, NumPy und Matplotlib sind offline bereit.")
-        """
-        let result = try await execute(code: warmupCode)
+        try await installPackages(PythonPackageCatalog.coreBundleIDs)
+    }
+
+    /// Lädt eine oder mehrere ausgewählte Python-Bibliotheken herunter und cached sie dauerhaft offline.
+    func installPackages(_ packageIDs: [String]) async throws {
+        let uniqueIDs = Array(NSOrderedSet(array: packageIDs)) as? [String] ?? packageIDs
+        guard !uniqueIDs.isEmpty else { return }
+        guard !isBusy else {
+            throw NSError(
+                domain: "PythonRunner",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Python führt gerade schon eine Aufgabe aus."]
+            )
+        }
+
+        isBusy = true
+        downloadingPackageIDs = Set(uniqueIDs)
+        runStartTime = Date()
+        defer {
+            isBusy = false
+            downloadingPackageIDs.removeAll()
+            refreshCacheStatus()
+        }
+
+        statusText = isEngineLoaded ? "Lädt Python-Module…" : "Startet Python-Engine…"
+        try await ensureWebViewReady()
+
+        let payloadData = try JSONSerialization.data(withJSONObject: ["packages": uniqueIDs])
+        guard let payloadString = String(data: payloadData, encoding: .utf8) else {
+            throw NSError(domain: "PythonRunner", code: 2, userInfo: [NSLocalizedDescriptionKey: "Paketliste konnte nicht vorbereitet werden."])
+        }
+
+        let timeoutSeconds = min(300, max(90, uniqueIDs.count * 35))
+        let result: PythonExecutionResult = try await withCheckedThrowingContinuation { continuation in
+            self.pendingRunContinuation = continuation
+            self.runTimeoutTask?.cancel()
+            self.runTimeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(timeoutSeconds))
+                guard !Task.isCancelled, let self, let pending = self.pendingRunContinuation else { return }
+                self.pendingRunContinuation = nil
+                self.tearDownWebView()
+                pending.resume(
+                    throwing: NSError(
+                        domain: "PythonRunner",
+                        code: 6,
+                        userInfo: [NSLocalizedDescriptionKey: "Der Modul-Download hat zu lange gedauert (\(timeoutSeconds) s). Bereits geladene Dateien bleiben gespeichert – versuche es einfach noch einmal."]
+                    )
+                )
+            }
+
+            self.webView?.evaluateJavaScript("void window.installPythonPackagesPayload(\(payloadString)); true;") { [weak self] _, error in
+                if let error {
+                    Task { @MainActor [weak self] in
+                        guard let self, let pending = self.pendingRunContinuation else { return }
+                        self.runTimeoutTask?.cancel()
+                        self.runTimeoutTask = nil
+                        self.pendingRunContinuation = nil
+                        pending.resume(throwing: error)
+                    }
+                }
+            }
+        }
+
+        runTimeoutTask?.cancel()
+        runTimeoutTask = nil
+        isEngineLoaded = true
         refreshCacheStatus()
+
         if !result.succeeded {
+            statusText = "Fehler beim Laden"
             let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             throw NSError(
                 domain: "PythonRunner",
                 code: 4,
-                userInfo: [NSLocalizedDescriptionKey: detail.isEmpty ? "Python-Pakete konnten nicht geladen werden." : detail]
+                userInfo: [NSLocalizedDescriptionKey: detail.isEmpty ? "Python-Module konnten nicht geladen werden. Prüfe kurz deine Internetverbindung." : detail]
             )
         }
+        statusText = "Bereit"
     }
 
     func execute(code: String) async throws -> PythonExecutionResult {
+        do {
+            return try await executeOnce(code: code)
+        } catch let error as NSError where error.domain == "PythonRunner" && error.code == 8 {
+            // Falls iOS den unsichtbaren WebKit-Prozess im Hintergrund beendet hatte,
+            // einmalig transparent frisch starten statt den Nutzer doppelt tippen zu lassen.
+            return try await executeOnce(code: code)
+        }
+    }
+
+    private func executeOnce(code: String) async throws -> PythonExecutionResult {
         guard !isBusy else {
             throw NSError(
                 domain: "PythonRunner",
@@ -159,6 +244,8 @@ final class PythonRunnerService: NSObject {
                 userInfo: [NSLocalizedDescriptionKey: "Python führt gerade schon ein Skript aus."]
             )
         }
+
+        let sanitizedCode = PythonCodeSanitizer.sanitize(code)
 
         isBusy = true
         runStartTime = Date()
@@ -170,12 +257,12 @@ final class PythonRunnerService: NSObject {
         statusText = isEngineLoaded ? "Führt Python aus…" : "Startet Python-Engine…"
         try await ensureWebViewReady()
 
-        let payloadData = try JSONSerialization.data(withJSONObject: ["code": code])
+        let payloadData = try JSONSerialization.data(withJSONObject: ["code": sanitizedCode])
         guard let payloadString = String(data: payloadData, encoding: .utf8) else {
             throw NSError(domain: "PythonRunner", code: 2, userInfo: [NSLocalizedDescriptionKey: "Code konnte nicht vorbereitet werden."])
         }
 
-        let timeoutSeconds: Int = isEngineLoaded ? 45 : 90
+        let timeoutSeconds: Int = isEngineLoaded ? 60 : 120
         let result: PythonExecutionResult = try await withCheckedThrowingContinuation { continuation in
             self.pendingRunContinuation = continuation
             self.runTimeoutTask?.cancel()
@@ -465,6 +552,7 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
       };
 
       let pyodideInstance = null;
+      let pyodideHelperReady = false;
 
       async function loadScript(src) {
         return new Promise((resolve, reject) => {
@@ -698,30 +786,163 @@ private final class PyodideOfflineSchemeHandler: NSObject, WKURLSchemeHandler, @
         ast.fix_missing_locations(new_tree)
         return compile(new_tree, '<string>', 'exec')
 
+    def _fai_install_seaborn_shim():
+        # Leichtgewichtige Offline-Kompatibilitätsschicht, falls das Modell seaborn importiert
+        # (seaborn ist in Pyodide 0.27.2 kein Builtin-Rad, lässt sich aber direkt über matplotlib zeichnen).
+        if 'seaborn' in sys.modules:
+            return
+        import types
+        sns_mod = types.ModuleType('seaborn')
+        def _get_ax(ax=None):
+            import matplotlib
+            matplotlib.use('AGG')
+            import matplotlib.pyplot as plt
+            _fai_patch_matplotlib()
+            return ax if ax is not None else plt.gca()
+        def _resolve_xy(data=None, x=None, y=None):
+            if data is not None:
+                if isinstance(x, str) and hasattr(data, '__getitem__'):
+                    x = data[x]
+                if isinstance(y, str) and hasattr(data, '__getitem__'):
+                    y = data[y]
+            return x, y
+        def set_theme(*args, **kwargs):
+            pass
+        def set_style(*args, **kwargs):
+            pass
+        def set_palette(*args, **kwargs):
+            pass
+        def despine(ax=None, **kwargs):
+            target = _get_ax(ax)
+            for sp in ('top', 'right'):
+                if sp in target.spines:
+                    target.spines[sp].set_visible(False)
+        def lineplot(data=None, x=None, y=None, ax=None, marker=None, color=None, label=None, **kwargs):
+            target = _get_ax(ax)
+            xv, yv = _resolve_xy(data, x, y)
+            if xv is not None and yv is not None:
+                target.plot(xv, yv, marker=marker, color=color, label=label)
+            elif yv is not None:
+                target.plot(yv, marker=marker, color=color, label=label)
+            elif data is not None:
+                target.plot(data, marker=marker, color=color, label=label)
+            return target
+        def barplot(data=None, x=None, y=None, ax=None, color=None, **kwargs):
+            target = _get_ax(ax)
+            xv, yv = _resolve_xy(data, x, y)
+            if xv is not None and yv is not None:
+                target.bar(xv, yv, color=color)
+            return target
+        def scatterplot(data=None, x=None, y=None, ax=None, color=None, label=None, **kwargs):
+            target = _get_ax(ax)
+            xv, yv = _resolve_xy(data, x, y)
+            if xv is not None and yv is not None:
+                target.scatter(xv, yv, color=color, label=label)
+            return target
+        def histplot(data=None, x=None, bins='auto', ax=None, color=None, **kwargs):
+            target = _get_ax(ax)
+            vals = data[x] if (data is not None and isinstance(x, str)) else (x if x is not None else data)
+            if vals is not None:
+                target.hist(vals, bins=bins, color=color)
+            return target
+        def boxplot(data=None, x=None, y=None, ax=None, **kwargs):
+            target = _get_ax(ax)
+            vals = data[y] if (data is not None and isinstance(y, str)) else (y if y is not None else data)
+            if vals is not None:
+                target.boxplot(vals)
+            return target
+        def heatmap(data, annot=False, cmap='viridis', ax=None, **kwargs):
+            import numpy as np
+            target = _get_ax(ax)
+            arr = np.asarray(data)
+            im = target.imshow(arr, cmap=cmap, aspect='auto')
+            if annot and arr.ndim == 2:
+                for i in range(arr.shape[0]):
+                    for j in range(arr.shape[1]):
+                        target.text(j, i, f"{arr[i, j]:.2g}", ha='center', va='center', color='white')
+            target.figure.colorbar(im, ax=target)
+            return target
+        sns_mod.set_theme = set_theme
+        sns_mod.set_style = set_style
+        sns_mod.set = set_theme
+        sns_mod.set_palette = set_palette
+        sns_mod.despine = despine
+        sns_mod.lineplot = lineplot
+        sns_mod.barplot = barplot
+        sns_mod.scatterplot = scatterplot
+        sns_mod.histplot = histplot
+        sns_mod.boxplot = boxplot
+        sns_mod.heatmap = heatmap
+        sys.modules['seaborn'] = sns_mod
+
     create_chart = createChart
     `;
+
+      window.installPythonPackagesPayload = async function(payload) {
+        try {
+          const pyodide = await ensurePyodide();
+          const pkgs = Array.isArray(payload.packages) ? payload.packages : [];
+          for (let i = 0; i < pkgs.length; i++) {
+            const pkgName = String(pkgs[i]);
+            post({ type: 'status', text: 'Lädt Modul ' + (i + 1) + '/' + pkgs.length + ': ' + pkgName + '…' });
+            await pyodide.loadPackage([pkgName]);
+          }
+          post({
+            type: 'result',
+            ok: true,
+            stdout: pkgs.length + ' Modul(e) lokal gespeichert.',
+            stderr: '',
+            images: []
+          });
+        } catch (err) {
+          post({
+            type: 'result',
+            ok: false,
+            stdout: '',
+            stderr: String(err && err.message ? err.message : err),
+            images: []
+          });
+        }
+      };
 
       window.runPythonPayload = async function(payload) {
         try {
           const pyodide = await ensurePyodide();
           const code = payload.code || '';
 
-          if (/\\b(matplotlib|pyplot|numpy|np|PIL|Image|scipy|pandas|sympy|createChart|create_chart)\\b/.test(code)) {
-            post({ type: 'status', text: 'Lädt Python-Pakete (werden offline gecached)…' });
+          if (/\\b(matplotlib|pyplot|numpy|np|PIL|Image|scipy|pandas|sympy|sklearn|networkx|statsmodels|cv2|skimage|bs4|yaml|nltk|shapely|seaborn|sns|createChart|create_chart)\\b/.test(code)) {
+            post({ type: 'status', text: 'Lädt Python-Module (werden offline gecached)…' });
           } else {
             post({ type: 'status', text: 'Führt Python aus…' });
           }
 
-          await pyodide.loadPackagesFromImports(code);
-          if (/\\b(createChart|create_chart)\\b/.test(code)) {
-            await pyodide.loadPackage(['matplotlib']);
+          try {
+            await pyodide.loadPackagesFromImports(code);
+          } catch (loadErr) {
+            const msg = String(loadErr && loadErr.message ? loadErr.message : loadErr);
+            post({
+              type: 'result',
+              ok: false,
+              stdout: '',
+              stderr: 'Ein benötigtes Python-Modul konnte nicht geladen werden (' + msg + '). Tipp: Öffne bei Internetverbindung Einstellungen -> Python-Module, um das Modul dauerhaft offline zu speichern.',
+              images: []
+            });
+            return;
           }
-          pyodide.runPython(setupHelperPython);
+
+          if (/\\b(createChart|create_chart|seaborn|sns)\\b/.test(code)) {
+            await pyodide.loadPackage(['matplotlib', 'numpy']);
+          }
+          if (!pyodideHelperReady) {
+            pyodide.runPython(setupHelperPython);
+            pyodideHelperReady = true;
+          }
           pyodide.globals.set('_fai_user_code', code);
 
           const runnerScript = `
     _fai_captured_images.clear()
     _fai_patch_matplotlib()
+    _fai_install_seaborn_shim()
     _out = io.StringIO()
     _err = io.StringIO()
     _old_out, _old_err = sys.stdout, sys.stderr

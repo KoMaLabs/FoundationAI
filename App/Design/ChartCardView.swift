@@ -6,14 +6,23 @@ struct ChartCardView: View {
     @Environment(\.theme) private var theme
     let spec: ChartSpec
     let hapticsEnabled: Bool
+    var isExportMode: Bool = false
     var onSavedToast: ((String) -> Void)?
 
     @State private var isSaving = false
     @State private var saved = false
+    @State private var previewImageItem: PreviewableImageItem?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            chartRenderableBody
+            Button {
+                openFullscreenPreview()
+            } label: {
+                chartRenderableBody
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Diagramm im Vollbild öffnen")
 
             HStack(spacing: 10) {
                 Button {
@@ -41,7 +50,14 @@ struct ChartCardView: View {
             }
         }
         .padding(16)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(ChartCardSurfaceModifier(isExportMode: isExportMode, theme: theme))
+        .platformFullscreenPreview(item: $previewImageItem) { item in
+            RawImageLightboxSheet(
+                item: item,
+                hapticsEnabled: hapticsEnabled,
+                onSavedToast: onSavedToast
+            )
+        }
     }
 
     private var lineInterpolation: InterpolationMethod {
@@ -63,6 +79,10 @@ struct ChartCardView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(theme.secondaryText)
                 }
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(theme.secondaryText.opacity(0.75))
+                    .padding(.leading, 4)
             }
 
             chartContent
@@ -192,13 +212,12 @@ struct ChartCardView: View {
     }
 
     @MainActor
-    private func saveChartToPhotos() {
-        isSaving = true
+    private func renderHighResImage() -> PlatformImage? {
         let exportView = VStack(alignment: .leading, spacing: 12) {
             chartRenderableBody
         }
         .padding(24)
-        .frame(width: 420)
+        .frame(width: 440)
         .background(theme.card)
         .environment(\.theme, theme)
 
@@ -206,12 +225,24 @@ struct ChartCardView: View {
         renderer.scale = 3.0
 
         #if os(iOS)
-        let renderedImage: PlatformImage? = renderer.uiImage
+        return renderer.uiImage
         #elseif os(macOS)
-        let renderedImage: PlatformImage? = renderer.nsImage
+        return renderer.nsImage
         #endif
+    }
 
-        guard let platformImage = renderedImage else {
+    @MainActor
+    private func openFullscreenPreview() {
+        AppHaptics.light(enabled: hapticsEnabled)
+        if let img = renderHighResImage() {
+            previewImageItem = PreviewableImageItem(image: img, title: spec.title)
+        }
+    }
+
+    @MainActor
+    private func saveChartToPhotos() {
+        isSaving = true
+        guard let platformImage = renderHighResImage() else {
             isSaving = false
             return
         }
@@ -238,6 +269,25 @@ struct ChartCardView: View {
                     isSaving = false
                 }
             }
+        }
+    }
+}
+
+private struct ChartCardSurfaceModifier: ViewModifier {
+    let isExportMode: Bool
+    let theme: AppTheme
+
+    func body(content: Content) -> some View {
+        if isExportMode {
+            content
+                .background(theme.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(theme.border.opacity(0.75), lineWidth: 0.75)
+                )
+        } else {
+            content
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 }

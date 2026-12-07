@@ -286,21 +286,16 @@ struct ChatView: View {
                         Label("Antwort-Stil: \(store.activePreset.name)", systemImage: "sparkles")
                     }
 
-                    Menu {
-                        ForEach(ReasoningLevelPreference.allCases) { level in
-                            Button {
-                                store.updatePreferences { $0.reasoningLevel = level }
-                                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                                showToast(level == .off ? "Nachdenkmodus: Aus" : "Nachdenkmodus: \(level.title)")
-                            } label: {
-                                Label(
-                                    level.title,
-                                    systemImage: store.preferences.reasoningLevel == level ? "checkmark" : level.symbol
-                                )
-                            }
-                        }
+                    Button {
+                        let next: ReasoningLevelPreference = store.preferences.reasoningLevel.isEnabled ? .off : .on
+                        store.updatePreferences { $0.reasoningLevel = next }
+                        AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                        showToast(next.isEnabled ? "Nachdenkmodus aktiviert" : "Nachdenkmodus aus")
                     } label: {
-                        Label("Nachdenkmodus: \(store.preferences.reasoningLevel.title)", systemImage: store.preferences.reasoningLevel.symbol)
+                        Label(
+                            store.preferences.reasoningLevel.isEnabled ? "Nachdenkmodus: An" : "Nachdenkmodus",
+                            systemImage: store.preferences.reasoningLevel.isEnabled ? "checkmark" : "brain"
+                        )
                     }
 
                     if !messages.isEmpty {
@@ -461,7 +456,7 @@ struct ChatView: View {
                 )
             }
         }
-        .sheet(item: $previewImageAttachment) { att in
+        .platformFullscreenPreview(item: $previewImageAttachment) { att in
             ImagePreviewSheet(attachment: att, hapticsEnabled: store.preferences.hapticsEnabled)
         }
         .sheet(isPresented: $showPythonScratchpad) {
@@ -672,31 +667,15 @@ struct ChatView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // Aktive Nachdenkmodus-Pille direkt über dem Composer (nur sichtbar, wenn aktiv!)
+            // Aktive Nachdenkmodus-Pille direkt über dem Composer (einfach An/Aus)
             if store.preferences.reasoningLevel.isEnabled {
                 HStack(spacing: 8) {
-                    Menu {
-                        ForEach(ReasoningLevelPreference.allCases) { level in
-                            Button {
-                                store.updatePreferences { $0.reasoningLevel = level }
-                                AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                            } label: {
-                                Label(
-                                    level.title,
-                                    systemImage: store.preferences.reasoningLevel == level ? "checkmark" : level.symbol
-                                )
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: store.preferences.reasoningLevel.symbol)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.accent)
-                            Text("Nachdenkmodus: \(store.preferences.reasoningLevel.title)")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(theme.text)
-                        }
-                    }
+                    Image(systemName: "brain.head.profile.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accent)
+                    Text("Nachdenkmodus aktiv")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.text)
 
                     Button {
                         store.updatePreferences { $0.reasoningLevel = .off }
@@ -789,21 +768,16 @@ struct ChatView: View {
 
                         Divider()
 
-                        Menu {
-                            ForEach(ReasoningLevelPreference.allCases) { level in
-                                Button {
-                                    store.updatePreferences { $0.reasoningLevel = level }
-                                    AppHaptics.light(enabled: store.preferences.hapticsEnabled)
-                                    showToast(level == .off ? "Nachdenkmodus: Aus" : "Nachdenkmodus: \(level.title)")
-                                } label: {
-                                    Label(
-                                        level.title,
-                                        systemImage: store.preferences.reasoningLevel == level ? "checkmark" : level.symbol
-                                    )
-                                }
-                            }
+                        Button {
+                            let next: ReasoningLevelPreference = store.preferences.reasoningLevel.isEnabled ? .off : .on
+                            store.updatePreferences { $0.reasoningLevel = next }
+                            AppHaptics.light(enabled: store.preferences.hapticsEnabled)
+                            showToast(next.isEnabled ? "Nachdenkmodus aktiviert" : "Nachdenkmodus aus")
                         } label: {
-                            Label("Nachdenkmodus: \(store.preferences.reasoningLevel.title)", systemImage: store.preferences.reasoningLevel.symbol)
+                            Label(
+                                store.preferences.reasoningLevel.isEnabled ? "Nachdenkmodus: An" : "Nachdenkmodus",
+                                systemImage: store.preferences.reasoningLevel.isEnabled ? "checkmark" : "brain"
+                            )
                         }
 
                         Menu {

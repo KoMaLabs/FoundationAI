@@ -16,6 +16,7 @@ struct SettingsView: View {
     @State private var customInstructionDraft = ""
     @State private var installedVoices: [InstalledGermanVoice] = []
     @State private var isPreloadingPython = false
+    @State private var showPythonPackages = false
     @State private var pythonStatusAlert: String?
 
     private var selectedAppearance: AppAppearance {
@@ -86,6 +87,9 @@ struct SettingsView: View {
             ) { preset in
                 store.updatePreferences { $0.defaultPresetID = preset.id }
             }
+        }
+        .sheet(isPresented: $showPythonPackages) {
+            PythonPackagesView(hapticsEnabled: store.preferences.hapticsEnabled)
         }
         .alert("Alle Chats löschen?", isPresented: $showDeleteAllAlert) {
             Button("Abbrechen", role: .cancel) {}
@@ -482,37 +486,31 @@ struct SettingsView: View {
                     Divider()
                         .overlay(theme.border.opacity(0.6))
 
-                    // Nachdenkmodus (Reasoning Mode)
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Nachdenkmodus")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(theme.text)
-                            Spacer()
-                            Text(store.diagnostics.supportsNativeReasoning ? "Nativ" : "Strukturiert")
-                                .font(.caption2.weight(.medium))
+                    // Nachdenkmodus (einfach An/Aus mit maximaler Tiefe)
+                    Toggle(isOn: Binding(
+                        get: { store.preferences.reasoningLevel.isEnabled },
+                        set: { enabled in
+                            store.updatePreferences { $0.reasoningLevel = enabled ? .on : .off }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text("Nachdenkmodus")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(theme.text)
+                                Text(store.diagnostics.supportsNativeReasoning ? "Nativ" : "Strukturiert")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(theme.secondaryText)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(theme.secondarySurface, in: Capsule())
+                            }
+                            Text(store.preferences.reasoningLevel.subtitle)
+                                .font(.caption)
                                 .foregroundStyle(theme.secondaryText)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(theme.secondarySurface, in: Capsule())
                         }
-
-                        Picker("Nachdenkmodus", selection: Binding(
-                            get: { store.preferences.reasoningLevel },
-                            set: { newValue in
-                                store.updatePreferences { $0.reasoningLevel = newValue }
-                            }
-                        )) {
-                            ForEach(ReasoningLevelPreference.allCases) { level in
-                                Text(level.title).tag(level)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Text(store.preferences.reasoningLevel.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(theme.secondaryText)
                     }
+                    .tint(theme.accent)
 
                     Divider()
                         .overlay(theme.border.opacity(0.6))
@@ -644,20 +642,41 @@ struct SettingsView: View {
         SettingsSection(title: "Werkzeuge & Verhalten") {
             SettingsCard {
                 VStack(alignment: .leading, spacing: 14) {
-                    // Python Offline-Engine
+                    // Python Offline-Engine & Module
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Python-Engine (Offline)")
+                                Text("Python-Engine & Module (Offline)")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(theme.text)
-                                Text(PythonRunnerService.shared.isOfflineReady
-                                     ? "Offline bereit · \(PythonRunnerService.shared.cachedSizeLabel)"
-                                     : "Python 3, NumPy & Matplotlib bei Bedarf lokal laden")
-                                    .font(.caption)
-                                    .foregroundStyle(theme.secondaryText)
+                                Text(
+                                    PythonRunnerService.shared.isOfflineReady
+                                        ? "\(PythonRunnerService.shared.installedPackageIDs.count) von \(PythonPackageCatalog.all.count) Modulen bereit · \(PythonRunnerService.shared.cachedSizeLabel)"
+                                        : "Standard-Paket (7 Module: NumPy, Matplotlib, pandas, SciPy, SymPy, Pillow, SQLite) oder einzelne Module lokal laden"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(theme.secondaryText)
                             }
                             Spacer()
+                        }
+
+                        if isPreloadingPython || PythonRunnerService.shared.isBusy {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                Text(PythonRunnerService.shared.statusText)
+                                    .font(.caption)
+                                    .foregroundStyle(theme.secondaryText)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button("Abbrechen") {
+                                    PythonRunnerService.shared.cancelCurrentRun()
+                                    isPreloadingPython = false
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.danger)
+                                .buttonStyle(.plain)
+                            }
                         }
 
                         HStack(spacing: 10) {
@@ -670,43 +689,55 @@ struct SettingsView: View {
                                             .controlSize(.mini)
                                             .tint(theme.accentButtonForeground)
                                     } else {
-                                        Image(systemName: PythonRunnerService.shared.isOfflineReady ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                                        Image(systemName: PythonRunnerService.shared.isCoreBundleInstalled ? "checkmark.circle.fill" : "arrow.down.circle.fill")
                                     }
                                     Text(
                                         isPreloadingPython
-                                            ? "Lädt Pakete…"
-                                            : (PythonRunnerService.shared.isOfflineReady ? "Offline testen" : "Für Offline vorladen")
+                                            ? "Lädt Module…"
+                                            : (PythonRunnerService.shared.isCoreBundleInstalled ? "Basis-Paket bereit" : "Basis-Paket laden (7)")
                                     )
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
                                 }
                                 .foregroundStyle(theme.accentButtonForeground)
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 13)
                                 .padding(.vertical, 9)
                                 .background(theme.accent, in: Capsule())
                                 .fixedSize(horizontal: true, vertical: false)
                             }
                             .buttonStyle(.plain)
-                            .disabled(isPreloadingPython)
+                            .disabled(isPreloadingPython || PythonRunnerService.shared.isBusy)
 
-                            Spacer(minLength: 8)
-
-                            if PythonRunnerService.shared.cachedBytes > 0 {
-                                Button {
-                                    PythonRunnerService.shared.clearCache()
-                                } label: {
-                                    Text("Cache leeren")
-                                        .font(.caption.weight(.semibold))
-                                        .lineLimit(1)
-                                        .foregroundStyle(theme.danger)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 9)
-                                        .background(theme.dangerSoft, in: Capsule())
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isPreloadingPython)
+                            Button {
+                                showPythonPackages = true
+                            } label: {
+                                Label(
+                                    "Module (\(PythonRunnerService.shared.installedPackageIDs.count)/\(PythonPackageCatalog.all.count))",
+                                    systemImage: "shippingbox"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                                .foregroundStyle(theme.text)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(theme.secondarySurface, in: Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
                             }
+                            .buttonStyle(.plain)
+
+                            Spacer(minLength: 4)
+                        }
+
+                        if PythonRunnerService.shared.cachedBytes > 0 {
+                            Button {
+                                PythonRunnerService.shared.clearCache()
+                            } label: {
+                                Label("Python-Cache leeren", systemImage: "trash")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(theme.danger)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isPreloadingPython || PythonRunnerService.shared.isBusy)
                         }
                     }
 
@@ -805,7 +836,7 @@ struct SettingsView: View {
                 try await PythonRunnerService.shared.preloadForOffline()
                 await MainActor.run {
                     isPreloadingPython = false
-                    pythonStatusAlert = "Python 3, NumPy und Matplotlib sind jetzt lokal gespeichert und funktionieren ab sofort auch komplett im Flugmodus."
+                    pythonStatusAlert = "Alle 7 Standard-Module (NumPy, Matplotlib, Pillow, pandas, SciPy, SymPy & SQLite 3) sind jetzt lokal gespeichert und funktionieren auch komplett im Flugmodus. Weitere Module findest du unter „Module“."
                 }
             } catch {
                 await MainActor.run {
